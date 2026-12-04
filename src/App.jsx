@@ -11,8 +11,11 @@ const SHEET_ID = import.meta.env.VITE_SHEET_ID
 const SHEET_GID = import.meta.env.VITE_SHEET_GID || '0'
 const PUBLISHED_CSV_URL = import.meta.env.VITE_CSV_URL
 
+const USE_API = import.meta.env.VITE_USE_API === 'true' // OneDrive via /api/data
+
 function buildUrl() {
   const bust = `_=${Date.now()}`
+  if (USE_API) return `/api/data?${bust}`
   if (SHEET_ID) {
     return `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&gid=${SHEET_GID}&headers=1&${bust}`
   }
@@ -112,6 +115,7 @@ function DarkTip({ active, payload, label, unit = '' }) {
       <div className="tip-row">
         <i style={{ background: p.color || 'var(--accent)' }} />
         <b>{payload[0].value}{unit}</b>
+        {p.pct !== undefined && <b>{p.pct}%</b>}
         <span>{p.label || label}</span>
       </div>
     </div>
@@ -129,14 +133,23 @@ export default function App() {
   const [tech, setTech] = useState(null)      // null = All electricians
   const [picked, setPicked] = useState(null)  // { tech, key?, date?, src }
   const [mode, setMode] = useState(null)      // 'view' | 'detail'
+  const [page, setPage] = useState('dashboard') // 'dashboard' | 'detail' (Plan Detail page)
+  const [dFrom, setDFrom] = useState('')
+  const [dTo, setDTo] = useState('')
+  const [dType, setDType] = useState('')        // '' | 'N' | 'S' | 'R'
+  const [dTech, setDTech] = useState('')
 
   useEffect(() => {
     const load = async () => {
       try {
         const url = buildUrl()
-        if (!url) throw new Error('Missing VITE_SHEET_ID (or VITE_CSV_URL) in .env')
+        if (!url) throw new Error('Missing VITE_USE_API, VITE_SHEET_ID or VITE_CSV_URL in .env')
         const res = await fetch(url, { cache: 'no-store' })
-        if (!res.ok) throw new Error('HTTP ' + res.status)
+        if (!res.ok) {
+          let msg = 'HTTP ' + res.status
+          try { const j = await res.json(); if (j.error) msg += ' - ' + j.error } catch { /* not JSON */ }
+          throw new Error(msg)
+        }
         setRows(parse(await res.text()))
         setUpdatedAt(new Date())
         setError('')
@@ -163,18 +176,23 @@ export default function App() {
       (!t || (r.d && r.d <= t)))
   }, [rows, tech, range])
 
-  // Top 3 electricians by New Install (respects the date range, not the electrician filter)
+  // Top 3 electricians by New Install.
+  // Tie on New Install -> more Maintenance ranks higher. Still tied -> more Reinstall ranks higher.
+  // Still tied -> name A-Z.
   const top3 = useMemo(() => {
     const f = range.from ? toDate(range.from) : null
     const t = range.to ? toDate(range.to) : null
     const sums = new Map()
     rows.forEach(r => {
       if ((f && !(r.d && r.d >= f)) || (t && !(r.d && r.d <= t))) return
-      sums.set(r.electrician, (sums.get(r.electrician) || 0) + r.N)
+      const e = sums.get(r.electrician) || { name: r.electrician, value: 0, S: 0, R: 0 }
+      e.value += r.N
+      e.S += r.S
+      e.R += r.R
+      sums.set(r.electrician, e)
     })
-    return [...sums.entries()]
-      .map(([name, value]) => ({ name, value }))
-      .sort((a, b) => b.value - a.value || a.name.localeCompare(b.name))
+    return [...sums.values()]
+      .sort((a, b) => b.value - a.value || b.S - a.S || b.R - a.R || a.name.localeCompare(b.name))
       .slice(0, 3)
   }, [rows, range])
 
@@ -188,7 +206,7 @@ export default function App() {
 
   // Plan chart: Quantity = number of "No" rows.
   // All -> one bar per electrician. One electrician -> one bar per date.
-  const planData = useMemo(() => {
+  const planRaw = useMemo(() => {
     if (!tech) {
       return techs.map(name => ({
         label: name, tech: name,
@@ -204,7 +222,31 @@ export default function App() {
     return [...byDate.values()].sort((a, b) => (a.d || 0) - (b.d || 0))
   }, [filtered, tech, techs])
 
-  const chooseTech = name => { setTech(name); setPicked(null); setMode(null) }
+  // Percentage = bar quantity / total Plan quantity x 100 (1 decimal)
+  const planData = useMemo(() => {
+    const total = planRaw.reduce((n, d) => n + d.value, 0)
+    return planRaw.map(d => {
+      const pct = total ? Math.round((d.value / total) * 1000) / 10 : 0
+      return { ...d, pct, pctText: `${pct}%` }
+    })
+  }, [planRaw])
+
+  // Plan Detail page: ALL electricians, own filters (date, type, electrician)
+  const detailAll = useMemo(() => {
+    const f = dFrom ? toDate(dFrom) : null
+    const t = dTo ? toDate(dTo) : null
+    return rows
+      .filter(r =>
+        (!dTech || r.electrician === dTech) &&
+        (!dType || r[dType] > 0) &&
+        (!f || (r.d && r.d >= f)) &&
+        (!t || (r.d && r.d <= t)))
+      .sort((a, b) => (b.d || 0) - (a.d || 0) || a.id - b.id)
+  }, [rows, dFrom, dTo, dType, dTech])
+  const detailTotals = totalsOf(detailAll)
+  const resetDetail = () => { setDFrom(''); setDTo(''); setDType(''); setDTech('') }
+
+  const chooseTech = name => { setPage('dashboard'); setTech(name); setPicked(null); setMode(null) }
   const pickType = (name, key) => { setPicked({ src: 'type', tech: name, key }); setMode(null) }
   const pickPlan = d => { setPicked({ src: 'plan', tech: d.tech, date: d.date }); setMode(null) }
 
@@ -231,19 +273,22 @@ export default function App() {
     <div className="shell">
       <aside className="side">
         <div className="brand">
-          <a href='./' className="logo"><Icon d={ICONS.bolt} /></a>
+          <span className="logo"><Icon d={ICONS.bolt} /></span>
           <b>ElectricHub</b>
         </div>
 
         <p className="side-label">Management</p>
-        <button className={!tech ? 'nav on' : 'nav'} onClick={() => chooseTech(null)}>
+        <button className={page === 'dashboard' && !tech ? 'nav on' : 'nav'} onClick={() => chooseTech(null)}>
           <Icon d={ICONS.dash} /> Dashboard
+        </button>
+        <button className={page === 'detail' ? 'nav on' : 'nav'} onClick={() => setPage('detail')}>
+          <Icon d={ICONS.list} /> Plan Detail
         </button>
 
         <p className="side-label">Electricians</p>
         <div className="nav-list">
           {techs.map(t => (
-            <button key={t} className={tech === t ? 'nav on' : 'nav'} onClick={() => chooseTech(t)}>
+            <button key={t} className={page === 'dashboard' && tech === t ? 'nav on' : 'nav'} onClick={() => chooseTech(t)}>
               <Icon d={ICONS.users} /> {t}
             </button>
           ))}
@@ -260,33 +305,44 @@ export default function App() {
           <div className="pill">
             <span className={error ? 'dot off' : 'dot'} />
             <b>Installations</b>
-            <span className="muted">{tech || 'All electricians'}</span>
+            <span className="muted">{page === 'detail' ? 'Plan Detail' : tech || 'All electricians'}</span>
             <span className="updated">
               Last updated {updatedAt ? updatedAt.toLocaleTimeString() : '...'}
             </span>
           </div>
+          {page === 'dashboard' && (
           <div className="dates">
             <label>From <input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
             <label>To <input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
             <button className="apply" onClick={() => setRange({ from, to })}>Apply</button>
           </div>
+          )}
         </header>
 
         {error && <p className="error" role="alert">{error}</p>}
 
+        {page === 'dashboard' ? (
+        <>
         <div className="top-grid">
-          <Card icon="chart" title="Plan" sub="Quantity plan. Select a bar for View or Detail."
-                right={<div className="big"><b>{filtered.length}</b><span>Plan</span></div>}>
+          <Card icon="chart" title="Plan" sub="Quantity by No. Select a bar for View or Detail."
+                right={<div className="big"><b>{filtered.length}</b><span>Plans</span></div>}>
             {planData.length ? (
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={planData} margin={{ top: 22, right: 8, left: -18, bottom: 0 }}>
                   <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="var(--line)" />
                   <XAxis dataKey="label" tickLine={false} axisLine={false} />
                   <YAxis allowDecimals={false} tickLine={false} axisLine={false} />
-                  <Tooltip content={<DarkTip unit=" Plan" />} cursor={false} />
+                  <Tooltip content={<DarkTip unit=" plans" />} cursor={false} />
                   <Bar dataKey="value" radius={[8, 8, 0, 0]} cursor="pointer" maxBarSize={56}
                        onClick={pickPlan}>
                     <LabelList dataKey="value" position="top" />
+                    <LabelList dataKey="pctText" content={({ x, y, width, height, value }) =>
+                      Number(height) >= 20 ? (
+                        <text x={Number(x) + Number(width) / 2} y={Number(y) + Number(height) / 2}
+                              textAnchor="middle" dominantBaseline="central" className="pct-label">
+                          {value}
+                        </text>
+                      ) : null} />
                     {planData.map(d => {
                       const on = picked?.src === 'plan' && picked.tech === d.tech && picked.date === d.date
                       return <Cell key={d.label} className={on ? 'bar on' : 'bar'} />
@@ -298,8 +354,8 @@ export default function App() {
           </Card>
 
           <div className="stack">
-            <Card icon="list" title="Plan overview" sub="Spread across all plan types">
-              <p className="ov-total"> Plan <span>({overviewSum})</span></p>
+            <Card icon="list" title="Plans overview" sub="Spread across all plan types">
+              <p className="ov-total">Units <span>({overviewSum})</span></p>
               <div className="seg-bar">
                 {overview.map(c => (
                   <i key={c.key} style={{ flexGrow: c.value || 0.001, background: c.color }} />
@@ -323,7 +379,7 @@ export default function App() {
                       <button onClick={() => chooseTech(e.name)} title={`Show ${e.name}`}>
                         <span className={'medal m' + (i + 1)}>{i + 1}</span>
                         <span className="rank-main">
-                          <span className="rank-row"><b>{e.name}</b><span>{e.value}</span></span>
+                          <span className="rank-row"><b>{e.name}</b></span>
                           <span className="rank-track">
                             <i style={{ width: `${top3[0].value ? (e.value / top3[0].value) * 100 : 0}%` }} />
                           </span>
@@ -391,7 +447,7 @@ export default function App() {
         )}
 
         {mode === 'detail' && (
-          <Card icon="list" title={`${picked.tech}${cat ? ': ' + cat.label : ''} plan`}
+          <Card icon="list" title={`${picked.tech}${cat ? ': ' + cat.label : ''} plans`}
                 sub={`${detailRows.length} records`}>
             <div className="scroll">
               <table>
@@ -409,15 +465,75 @@ export default function App() {
                       <td><span className={'badge ' + (r.province === 'Yes' ? 'yes' : 'no')}>{r.province}</span></td>
                     </tr>
                   ))}
-                  {!detailRows.length && <tr><td colSpan="8">No Plans match these filters.</td></tr>}
+                  {!detailRows.length && <tr><td colSpan="8">No plans match these filters.</td></tr>}
                 </tbody>
               </table>
             </div>
           </Card>
         )}
 
+        </>
+        ) : (
+          <Card icon="list" title="Plan Detail" sub="All electricians. Filter by date, type and electrician."
+                right={<div className="big"><b>{detailAll.length}</b><span>records</span></div>}>
+            <div className="filters">
+              <label>From <input type="date" value={dFrom} onChange={e => setDFrom(e.target.value)} /></label>
+              <label>To <input type="date" value={dTo} onChange={e => setDTo(e.target.value)} /></label>
+              <label>Type
+                <select value={dType} onChange={e => setDType(e.target.value)}>
+                  <option value="">All types</option>
+                  {CATS.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}
+                </select>
+              </label>
+              <label>Electrician
+                <select value={dTech} onChange={e => setDTech(e.target.value)}>
+                  <option value="">All electricians</option>
+                  {techs.map(t => <option key={t} value={t}>{t}</option>)}
+                </select>
+              </label>
+              <button className="seg" onClick={resetDetail}>Reset</button>
+            </div>
+
+            <div className="chips">
+              {detailTotals.map(c => (
+                <span key={c.key} className="chip"><i style={{ background: c.color }} />{c.label} <b>{c.value}</b></span>
+              ))}
+            </div>
+
+            <div className="scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>No</th><th>Date</th><th>Electrician</th><th>User</th>
+                    <th>New Install</th><th>Maintenance</th><th>Reinstall</th><th>Province</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {detailAll.map((r, i) => (
+                    <tr key={r.id}>
+                      <td>{i + 1}</td><td>{r.date}</td><td>{r.electrician}</td><td>{r.user}</td>
+                      <td>{r.N}</td><td>{r.S}</td><td>{r.R}</td>
+                      <td><span className={'badge ' + (r.province === 'Yes' ? 'yes' : 'no')}>{r.province}</span></td>
+                    </tr>
+                  ))}
+                  {!detailAll.length && <tr><td colSpan="8">No records match these filters.</td></tr>}
+                </tbody>
+                {detailAll.length > 0 && (
+                  <tfoot>
+                    <tr>
+                      <td colSpan="4">Total</td>
+                      <td>{detailTotals[0].value}</td><td>{detailTotals[1].value}</td><td>{detailTotals[2].value}</td>
+                      <td></td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          </Card>
+        )}
+
         <footer className="footer">
-          <span>© {new Date().getFullYear()} Uta · Electric Plan Dashboard</span>
+          <span>© {new Date().getFullYear()} ElectricHub · Electric Plan Dashboard</span>
           <span>
             Data from Google Sheets · refreshes every 15 s
             {updatedAt ? ` · Last updated ${updatedAt.toLocaleTimeString()}` : ''}

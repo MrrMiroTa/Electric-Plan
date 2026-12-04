@@ -152,6 +152,7 @@ input[type=date] {
 /* Charts */
 .recharts-text { fill: var(--muted); font-size: 12px; }
 .recharts-label-list text { fill: var(--ink); font-weight: 600; }
+.pct-label { fill: var(--ink); font-size: 13px; font-weight: 600; pointer-events: none; }
 .bar { fill: var(--bar); transition: fill .15s; }
 .bar.on { fill: var(--accent); }
 .recharts-bar-rectangle:hover .bar { fill: var(--accent); }
@@ -175,6 +176,23 @@ input[type=date] {
 .choice > span { padding: 0 12px; font-weight: 600; color: var(--ink); }
 .seg { border: 0; background: transparent; color: var(--muted); border-radius: 9px; padding: 7px 18px; font-weight: 500; }
 .seg.on { background: var(--accent); color: #fff; }
+
+/* Plan Detail page */
+.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 14px; }
+.filters label { display: grid; gap: 6px; color: var(--muted); font-size: .8rem; font-weight: 500; }
+.filters input, select {
+  border: 1px solid var(--line); background: var(--soft); color: var(--ink); font: inherit;
+  font-size: .88rem; padding: 8px 10px; border-radius: 10px; min-width: 150px;
+}
+.filters .seg { border: 1px solid var(--line); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.chip {
+  display: inline-flex; align-items: center; gap: 8px; background: var(--soft);
+  border-radius: 999px; padding: 6px 14px; font-size: .85rem; color: var(--muted);
+}
+.chip i { width: 8px; height: 8px; border-radius: 2px; }
+.chip b { color: var(--ink); }
+tfoot td { background: var(--soft); font-weight: 700; border-top: 1px solid var(--line); border-bottom: 0; }
 
 /* Table */
 .scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
