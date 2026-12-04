@@ -273,7 +273,7 @@ export default function App() {
     <div className="shell">
       <aside className="side">
         <div className="brand">
-          <span className="logo"><Icon d={ICONS.bolt} /></span>
+          <a href='./' className="logo"><Icon d={ICONS.bolt} /></a>
           <b>ElectricHub</b>
         </div>
 
