@@ -85,6 +85,7 @@ function parse(text) {
       S: +r.maintenance || 0,
       R: +r.reinstall || 0,
       province: (r.province || '').trim(),
+      staff: (r.staff || '').trim(),
     }))
 }
 
@@ -152,6 +153,7 @@ export default function App() {
   const [dTo, setDTo] = useState('')
   const [dType, setDType] = useState('')        // '' | 'N' | 'S' | 'R'
   const [dTech, setDTech] = useState('')
+  const [dStaff, setDStaff] = useState('')
   const [dSearch, setDSearch] = useState('')
   const [dSort, setDSort] = useState({ key: 'date', dir: 'desc' })
 
@@ -197,6 +199,8 @@ export default function App() {
 
   const techs = useMemo(
     () => [...new Set(rows.map(r => r.electrician).filter(Boolean))], [rows])
+  const staffs = useMemo(
+    () => [...new Set(rows.map(r => r.staff).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [rows])
 
   const filtered = useMemo(() => {
     const f = range.from ? toDate(range.from) : null
@@ -304,6 +308,7 @@ export default function App() {
     return rows
       .filter(r =>
         (!dTech || r.electrician === dTech) &&
+        (!dStaff || r.staff === dStaff) &&
         (!dType || r[dType] > 0) &&
         (!q || r.user.toLowerCase().includes(q)) &&
         (!f || (r.d && r.d >= f)) &&
@@ -313,10 +318,10 @@ export default function App() {
         const c = typeof x === 'string' ? x.localeCompare(y) : x - y
         return (dSort.dir === 'asc' ? c : -c) || a.id - b.id
       })
-  }, [rows, dFrom, dTo, dType, dTech, dSearch, dSort])
+  }, [rows, dFrom, dTo, dType, dTech, dStaff, dSearch, dSort])
   const detailTotals = totalsOf(detailAll)
   const resetDetail = () => {
-    setDFrom(''); setDTo(''); setDType(''); setDTech(''); setDSearch('')
+    setDFrom(''); setDTo(''); setDType(''); setDTech(''); setDStaff(''); setDSearch('')
     setDSort({ key: 'date', dir: 'desc' })
   }
   const sortBy = key =>
@@ -324,8 +329,8 @@ export default function App() {
 
   // Export exactly what the table shows (filters + sort) as CSV; BOM keeps Khmer correct in Excel
   const exportCsv = () => {
-    const head = ['No', 'Date', 'Electrician', 'User', 'New Install', 'Maintenance', 'Reinstall', 'Province']
-    const lines = [head, ...detailAll.map((r, i) => [i + 1, r.date, r.electrician, r.user, r.N, r.S, r.R, r.province])]
+    const head = ['No', 'Date', 'Electrician', 'User', 'New Install', 'Maintenance', 'Reinstall', 'Province', 'Staff']
+    const lines = [head, ...detailAll.map((r, i) => [i + 1, r.date, r.electrician, r.user, r.N, r.S, r.R, r.province, r.staff])]
     const blob = new Blob(['\uFEFF' + lines.map(l => l.map(csvCell).join(',')).join('\r\n')],
       { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
@@ -581,7 +586,7 @@ export default function App() {
                 <thead>
                   <tr>
                     <th>No</th><th>Date</th><th>Electrician</th><th>User</th>
-                    <th>New Install</th><th>Maintenance</th><th>Reinstall</th><th>Province</th>
+                    <th>New Install</th><th>Maintenance</th><th>Reinstall</th><th>Province</th><th>Staff</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -590,9 +595,10 @@ export default function App() {
                       <td>{i + 1}</td><td>{r.date}</td><td>{r.electrician}</td><td>{r.user}</td>
                       <td>{r.N}</td><td>{r.S}</td><td>{r.R}</td>
                       <td><span className={'badge ' + (r.province === 'Yes' ? 'yes' : 'no')}>{r.province}</span></td>
+                      <td>{r.staff || '-'}</td>
                     </tr>
                   ))}
-                  {!detailRows.length && <tr><td colSpan="8">No plans match these filters.</td></tr>}
+                  {!detailRows.length && <tr><td colSpan="9">No plans match these filters.</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -618,6 +624,14 @@ export default function App() {
                   {techs.map(t => <option key={t} value={t}>{t}</option>)}
                 </select>
               </label>
+              {staffs.length > 0 && (
+                <label>Staff
+                  <select value={dStaff} onChange={e => setDStaff(e.target.value)}>
+                    <option value="">All staff</option>
+                    {staffs.map(t => <option key={t} value={t}>{t}</option>)}
+                  </select>
+                </label>
+              )}
               <label>Search user
                 <input type="search" placeholder="Type a name..." value={dSearch}
                        onChange={e => setDSearch(e.target.value)} />
@@ -638,7 +652,7 @@ export default function App() {
                   <tr>
                     <th>No</th>
                     {[['date', 'Date'], ['electrician', 'Electrician'], ['user', 'User'],
-                      ['N', 'New Install'], ['S', 'Maintenance'], ['R', 'Reinstall'], ['province', 'Province']].map(([key, label]) => (
+                      ['N', 'New Install'], ['S', 'Maintenance'], ['R', 'Reinstall'], ['province', 'Province'], ['staff', 'Staff']].map(([key, label]) => (
                       <th key={key} aria-sort={dSort.key === key ? (dSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
                         <button className="th-btn" onClick={() => sortBy(key)}>
                           {label}<span>{dSort.key === key ? (dSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</span>
@@ -653,16 +667,17 @@ export default function App() {
                       <td>{i + 1}</td><td>{r.date}</td><td>{r.electrician}</td><td>{r.user}</td>
                       <td>{r.N}</td><td>{r.S}</td><td>{r.R}</td>
                       <td><span className={'badge ' + (r.province === 'Yes' ? 'yes' : 'no')}>{r.province}</span></td>
+                      <td>{r.staff || '-'}</td>
                     </tr>
                   ))}
-                  {!detailAll.length && <tr><td colSpan="8">No records match these filters.</td></tr>}
+                  {!detailAll.length && <tr><td colSpan="9">No records match these filters.</td></tr>}
                 </tbody>
                 {detailAll.length > 0 && (
                   <tfoot>
                     <tr>
                       <td colSpan="4">Total</td>
                       <td>{detailTotals[0].value}</td><td>{detailTotals[1].value}</td><td>{detailTotals[2].value}</td>
-                      <td></td>
+                      <td></td><td></td>
                     </tr>
                   </tfoot>
                 )}
