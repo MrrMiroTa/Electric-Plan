@@ -1,17 +1,28 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 
-// Runs api/data.js inside `npm run dev`, so you don't need `vercel dev` locally.
-// (On Vercel, the file in /api is deployed as a serverless function by itself.)
+// Runs the files in /api inside `npm run dev`, so you don't need `vercel dev` locally.
+// (On Vercel, each file in /api is deployed as a serverless function by itself.)
+const ROUTES = new Set(['data', 'login', 'logout', 'me'])
+
 function localApi() {
   return {
     name: 'local-api',
     apply: 'serve',
     configureServer(server) {
-      server.middlewares.use('/api/data', async (req, res) => {
+      server.middlewares.use('/api', async (req, res, next) => {
+        const name = (req.url || '').split('?')[0].replace(/^\//, '')
+        if (!ROUTES.has(name)) return next()
         try {
-          const { handler } = { handler: (await server.ssrLoadModule('/api/data.js')).default }
-          // Small Express-like helpers used by the handler
+          const handler = (await server.ssrLoadModule(`/api/${name}.js`)).default
+
+          // Parse a JSON body (Vercel does this for us in production)
+          if (req.method === 'POST') {
+            let raw = ''
+            for await (const chunk of req) raw += chunk
+            try { req.body = raw ? JSON.parse(raw) : {} } catch { req.body = {} }
+          }
+          // Small Express-like helpers used by the handlers
           res.status = code => { res.statusCode = code; return res }
           res.send = body => res.end(body)
           res.json = obj => {
@@ -30,10 +41,17 @@ function localApi() {
 }
 
 export default defineConfig(({ mode }) => {
-  // Make ONEDRIVE_URL / ONEDRIVE_SHEET from .env available to the local API (server side only)
+  // Make server-only variables from .env available to the local API (never sent to the browser)
   const env = loadEnv(mode, process.cwd(), '')
-  for (const k of ['ONEDRIVE_URL', 'ONEDRIVE_SHEET']) {
-    if (env[k] && !process.env[k]) process.env[k] = env[k]
+  const loaded = []
+  for (const [rawKey, value] of Object.entries(env)) {
+    const k = rawKey.replace(/^\uFEFF/, '') // a UTF-8 BOM (Notepad) can glue itself to the first key
+    if (/^(ONEDRIVE_|APP_|SESSION_|SHEET_)/.test(k) && value && !process.env[k]) {
+      process.env[k] = value
+      loaded.push(k)
+    }
   }
+  // Names only, never values
+  console.log(`[local-api] server variables loaded from .env: ${loaded.length ? loaded.join(', ') : '(none)'}`)
   return { plugins: [react(), localApi()] }
 })

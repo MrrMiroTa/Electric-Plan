@@ -3,9 +3,11 @@
 // reads the first sheet and returns it as CSV for the dashboard.
 //
 // Env (Vercel -> Settings -> Environment Variables, NO "VITE_" prefix, so it stays on the server):
+//   SHEET_CSV_URL   Google Sheet CSV link (kept on the server, never sent to the browser)
 //   ONEDRIVE_URL    the "Anyone with the link can view" link (https://1drv.ms/...)
 //   ONEDRIVE_SHEET  optional sheet/tab name (default: first sheet)
 import * as XLSX from 'xlsx'
+import { requireAuth } from './_auth.js'
 
 // OneDrive "shares" API: u! + base64url(sharing link)
 const shareToken = link =>
@@ -89,9 +91,20 @@ const cell = v => {
 }
 
 export default async function handler(req, res) {
+  if (!requireAuth(req, res)) return // only signed-in users can read the data
   try {
+    // Google Sheet CSV (server side): returns the CSV as is
+    const sheetUrl = process.env.SHEET_CSV_URL
+    if (sheetUrl) {
+      const r = await fetch(sheetUrl + (sheetUrl.includes('?') ? '&' : '?') + '_=' + Date.now(), { cache: 'no-store' })
+      if (!r.ok) throw new Error('Google Sheet HTTP ' + r.status)
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+      res.setHeader('Cache-Control', 'no-store')
+      return res.status(200).send(await r.text())
+    }
+
     const link = process.env.ONEDRIVE_URL
-    if (!link) throw new Error('Missing ONEDRIVE_URL environment variable')
+    if (!link) throw new Error('Missing SHEET_CSV_URL (or ONEDRIVE_URL) environment variable')
 
     const wb = XLSX.read(await getWorkbookBuffer(link), { type: 'buffer', cellDates: true })
     const name = process.env.ONEDRIVE_SHEET || wb.SheetNames[0]

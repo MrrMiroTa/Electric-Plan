@@ -177,6 +177,19 @@ input[type=date] {
 .seg { border: 0; background: transparent; color: var(--muted); border-radius: 9px; padding: 7px 18px; font-weight: 500; }
 .seg.on { background: var(--accent); color: #fff; }
 
+/* Plan card fills the row height; comparison badge */
+.top-grid > .card { display: flex; flex-direction: column; }
+.top-grid > .card > .card-body { flex: 1; display: flex; flex-direction: column; }
+.plan-chart { position: relative; flex: 1; min-height: 300px; }
+.plan-chart .abs { position: absolute; inset: 0; }
+.big-wrap { display: grid; justify-items: end; gap: 2px; }
+.delta { font-size: .78rem; font-weight: 600; color: var(--muted); }
+.delta.up { color: #16a34a; }
+.delta.down { color: #dc2626; }
+.th-btn { border: 0; background: transparent; padding: 0; font: inherit; color: inherit; font-weight: 600; white-space: nowrap; }
+.th-btn:hover { color: var(--ink); }
+.apply:disabled { opacity: .5; cursor: not-allowed; }
+
 /* Plan Detail page */
 .filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 14px; }
 .filters label { display: grid; gap: 6px; color: var(--muted); font-size: .8rem; font-weight: 500; }
@@ -225,3 +238,43 @@ tbody tr:hover { background: var(--soft); }
   .main { padding: 12px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* Top 3: hover tooltip with the New Install number */
+.rank button { position: relative; }
+.rank button[data-tip]:hover::after,
+.rank button[data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute; left: 48px; bottom: calc(100% - 4px); z-index: 5;
+  background: #16171b; color: #fff; font-size: .8rem; font-weight: 600;
+  padding: 6px 10px; border-radius: 8px; white-space: nowrap; pointer-events: none;
+  box-shadow: 0 8px 24px rgba(0,0,0,.25);
+}
+
+/* Sign out */
+.signout { margin-top: auto; margin-bottom: 6px; }
+.signout + .workspace, .workspace + .signout { margin-top: 0; }
+
+/* Login page */
+.login-wrap { min-height: 100svh; display: grid; place-items: center; padding: 20px; }
+.login-card {
+  width: min(400px, 100%); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 22px; box-shadow: var(--shadow); padding: 28px; display: grid; gap: 14px;
+}
+.login-brand { display: flex; align-items: center; gap: 10px; font-size: 1.05rem; }
+.login-card h1 { font-size: 1.5rem; letter-spacing: -.02em; margin-top: 6px; }
+.login-sub { color: var(--muted); font-size: .9rem; margin-top: -6px; }
+.login-card label { display: grid; gap: 6px; color: var(--muted); font-size: .82rem; font-weight: 500; }
+.login-card input {
+  width: 100%; border: 1px solid var(--line); background: var(--soft); color: var(--ink);
+  font: inherit; font-size: .95rem; padding: 11px 12px; border-radius: 10px;
+}
+.pw { position: relative; display: block; }
+.pw input { padding-right: 64px; }
+.pw-toggle {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  border: 0; background: transparent; color: var(--accent); font-weight: 600; font-size: .82rem;
+  padding: 6px 8px; border-radius: 8px;
+}
+.login-btn { width: 100%; padding: 12px; margin-top: 4px; }
+.login-error { color: #dc2626; background: #fef2f2; border-radius: 10px; padding: 9px 12px; font-size: .88rem; }
+@media (prefers-color-scheme: dark) { .login-error { background: #2a1214; color: #fca5a5; } }

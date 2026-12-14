@@ -3,6 +3,7 @@ import Papa from 'papaparse'
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, LabelList, Cell, CartesianGrid,
 } from 'recharts'
+import LoginPage from './LoginPage.jsx'
 import './App.css'
 
 // Fast option: Google "gviz" CSV (needs the sheet shared as "Anyone with the link can view").
@@ -11,7 +12,9 @@ const SHEET_ID = import.meta.env.VITE_SHEET_ID
 const SHEET_GID = import.meta.env.VITE_SHEET_GID || '0'
 const PUBLISHED_CSV_URL = import.meta.env.VITE_CSV_URL
 
-const USE_API = import.meta.env.VITE_USE_API === 'true' // OneDrive via /api/data
+// With VITE_USE_API=true the data comes from /api/data and the app asks for a login.
+// (A login only really protects the data when the data stays on the server.)
+const USE_API = import.meta.env.VITE_USE_API === 'true'
 
 function buildUrl() {
   const bust = `_=${Date.now()}`
@@ -52,6 +55,16 @@ const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())
 function defaultRange() {
   const now = new Date()
   return { from: ymd(new Date(now.getFullYear(), now.getMonth(), 1)), to: ymd(now) }
+}
+
+const DAY = 86400000
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)
+
+// CSV cell; a leading = + - @ is neutralised so Excel never runs it as a formula
+const csvCell = v => {
+  let s = v === null || v === undefined ? '' : String(v)
+  if (/^[=+\-@]/.test(s) && Number.isNaN(Number(s))) s = "'" + s
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 
 function parse(text) {
@@ -126,6 +139,7 @@ export default function App() {
   const [rows, setRows] = useState([])
   const [error, setError] = useState('')
   const [updatedAt, setUpdatedAt] = useState(null)
+  const [auth, setAuth] = useState(USE_API ? 'checking' : 'in') // 'checking' | 'out' | 'in'
   const [initial] = useState(defaultRange)
   const [from, setFrom] = useState(initial.from)
   const [to, setTo] = useState(initial.to)
@@ -138,13 +152,30 @@ export default function App() {
   const [dTo, setDTo] = useState('')
   const [dType, setDType] = useState('')        // '' | 'N' | 'S' | 'R'
   const [dTech, setDTech] = useState('')
+  const [dSearch, setDSearch] = useState('')
+  const [dSort, setDSort] = useState({ key: 'date', dir: 'desc' })
 
   useEffect(() => {
+    if (!USE_API) return
+    fetch('/api/me', { cache: 'no-store' })
+      .then(r => setAuth(r.ok ? 'in' : 'out'))
+      .catch(() => setAuth('out'))
+  }, [])
+
+  const logout = async () => {
+    try { await fetch('/api/logout', { method: 'POST' }) } catch { /* ignore */ }
+    setRows([]); setUpdatedAt(null); setPicked(null); setMode(null)
+    setAuth('out')
+  }
+
+  useEffect(() => {
+    if (auth !== 'in') return
     const load = async () => {
       try {
         const url = buildUrl()
         if (!url) throw new Error('Missing VITE_USE_API, VITE_SHEET_ID or VITE_CSV_URL in .env')
         const res = await fetch(url, { cache: 'no-store' })
+        if (res.status === 401 && USE_API) { setAuth('out'); return } // session expired
         if (!res.ok) {
           let msg = 'HTTP ' + res.status
           try { const j = await res.json(); if (j.error) msg += ' - ' + j.error } catch { /* not JSON */ }
@@ -162,7 +193,7 @@ export default function App() {
     const onFocus = () => load()        // also refresh when you return to the tab
     window.addEventListener('focus', onFocus)
     return () => { clearInterval(id); window.removeEventListener('focus', onFocus) }
-  }, [])
+  }, [auth])
 
   const techs = useMemo(
     () => [...new Set(rows.map(r => r.electrician).filter(Boolean))], [rows])
@@ -222,6 +253,39 @@ export default function App() {
     return [...byDate.values()].sort((a, b) => (a.d || 0) - (b.d || 0))
   }, [filtered, tech, techs])
 
+  // Compare with the previous period of the same length (same electrician filter)
+  const compare = useMemo(() => {
+    const f = range.from ? toDate(range.from) : null
+    const t = range.to ? toDate(range.to) : null
+    if (!f || !t || t < f) return null
+    const days = Math.round((t - f) / DAY) + 1
+    const pf = addDays(f, -days), pt = addDays(f, -1)
+    const prev = rows.filter(r =>
+      (!tech || r.electrician === tech) && r.d && r.d >= pf && r.d <= pt).length
+    const pct = prev ? Math.round(((filtered.length - prev) / prev) * 1000) / 10 : null
+    return { prev, pct }
+  }, [rows, range, tech, filtered])
+
+  // Plans per day inside the selected range (days without plans = 0)
+  const daily = useMemo(() => {
+    const f = range.from ? toDate(range.from) : null
+    const t = range.to ? toDate(range.to) : null
+    const counts = new Map()
+    filtered.forEach(r => { if (r.d) counts.set(ymd(r.d), (counts.get(ymd(r.d)) || 0) + 1) })
+    const out = []
+    if (f && t && t >= f && (t - f) / DAY <= 62) {
+      for (let d = f; d <= t; d = addDays(d, 1)) {
+        out.push({ label: `${d.getDate()}/${d.getMonth() + 1}`, value: counts.get(ymd(d)) || 0 })
+      }
+    } else {
+      [...counts.keys()].sort().forEach(k => {
+        const [, m, dd] = k.split('-')
+        out.push({ label: `${+dd}/${+m}`, value: counts.get(k) })
+      })
+    }
+    return out
+  }, [filtered, range])
+
   // Percentage = bar quantity / total Plan quantity x 100 (1 decimal)
   const planData = useMemo(() => {
     const total = planRaw.reduce((n, d) => n + d.value, 0)
@@ -235,16 +299,44 @@ export default function App() {
   const detailAll = useMemo(() => {
     const f = dFrom ? toDate(dFrom) : null
     const t = dTo ? toDate(dTo) : null
+    const q = dSearch.trim().toLowerCase()
+    const val = (r, k) => (k === 'date' ? (r.d ? r.d.getTime() : 0) : r[k])
     return rows
       .filter(r =>
         (!dTech || r.electrician === dTech) &&
         (!dType || r[dType] > 0) &&
+        (!q || r.user.toLowerCase().includes(q)) &&
         (!f || (r.d && r.d >= f)) &&
         (!t || (r.d && r.d <= t)))
-      .sort((a, b) => (b.d || 0) - (a.d || 0) || a.id - b.id)
-  }, [rows, dFrom, dTo, dType, dTech])
+      .sort((a, b) => {
+        const x = val(a, dSort.key), y = val(b, dSort.key)
+        const c = typeof x === 'string' ? x.localeCompare(y) : x - y
+        return (dSort.dir === 'asc' ? c : -c) || a.id - b.id
+      })
+  }, [rows, dFrom, dTo, dType, dTech, dSearch, dSort])
   const detailTotals = totalsOf(detailAll)
-  const resetDetail = () => { setDFrom(''); setDTo(''); setDType(''); setDTech('') }
+  const resetDetail = () => {
+    setDFrom(''); setDTo(''); setDType(''); setDTech(''); setDSearch('')
+    setDSort({ key: 'date', dir: 'desc' })
+  }
+  const sortBy = key =>
+    setDSort(s => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }))
+
+  // Export exactly what the table shows (filters + sort) as CSV; BOM keeps Khmer correct in Excel
+  const exportCsv = () => {
+    const head = ['No', 'Date', 'Electrician', 'User', 'New Install', 'Maintenance', 'Reinstall', 'Province']
+    const lines = [head, ...detailAll.map((r, i) => [i + 1, r.date, r.electrician, r.user, r.N, r.S, r.R, r.province])]
+    const blob = new Blob(['\uFEFF' + lines.map(l => l.map(csvCell).join(',')).join('\r\n')],
+      { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `plan-detail-${ymd(new Date())}.csv`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+  }
 
   const chooseTech = name => { setPage('dashboard'); setTech(name); setPicked(null); setMode(null) }
   const pickType = (name, key) => { setPicked({ src: 'type', tech: name, key }); setMode(null) }
@@ -269,11 +361,14 @@ export default function App() {
   const overview = totalsOf(filtered)
   const overviewSum = overview.reduce((n, c) => n + c.value, 0)
 
+  if (auth === 'checking') return <div className="login-wrap"><p className="hint">Loading...</p></div>
+  if (auth === 'out') return <LoginPage onSuccess={() => setAuth('in')} />
+
   return (
     <div className="shell">
       <aside className="side">
         <div className="brand">
-          <a href='./' className="logo"><Icon d={ICONS.bolt} /></a>
+          <a className="logo" href="/"><Icon d={ICONS.bolt} /></a>
           <b>ElectricHub</b>
         </div>
 
@@ -295,9 +390,10 @@ export default function App() {
         </div>
 
         <div className="workspace">
-          <span className="logo sm"><Icon d={ICONS.bolt} /></span>
+          <a className="logo" href="/"><Icon d={ICONS.bolt} /></a>
           <div><small>Workspace</small><b>Electric Plan</b></div>
         </div>
+        {USE_API && <button className="nav signout" onClick={logout}>Sign out</button>}
       </aside>
 
       <main className="main">
@@ -325,9 +421,20 @@ export default function App() {
         <>
         <div className="top-grid">
           <Card icon="chart" title="Plan" sub="Quantity by No. Select a bar for View or Detail."
-                right={<div className="big"><b>{filtered.length}</b><span>Plans</span></div>}>
+                right={
+                  <div className="big-wrap">
+                    <div className="big"><b>{filtered.length}</b><span>plans</span></div>
+                    {compare && (
+                      <small className={'delta ' + (compare.pct === null ? '' : compare.pct >= 0 ? 'up' : 'down')}>
+                        {compare.pct === null
+                          ? `Previous period: ${compare.prev}`
+                          : `${compare.pct > 0 ? '↑' : compare.pct < 0 ? '↓' : '→'} ${Math.abs(compare.pct)}% vs previous period (${compare.prev})`}
+                      </small>
+                    )}
+                  </div>}>
             {planData.length ? (
-              <ResponsiveContainer width="100%" height={300}>
+              <div className="plan-chart"><div className="abs">
+              <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={planData} margin={{ top: 22, right: 8, left: -18, bottom: 0 }}>
                   <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="var(--line)" />
                   <XAxis dataKey="label" tickLine={false} axisLine={false} />
@@ -350,12 +457,13 @@ export default function App() {
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
+              </div></div>
             ) : <p className="hint">No data yet.</p>}
           </Card>
 
           <div className="stack">
-            <Card icon="list" title="Plans overview" sub="Spread across all plan types">
-              <p className="ov-total">Units <span>({overviewSum})</span></p>
+            <Card icon="list" title="Plan overview" sub="Spread across all plan types">
+              <p className="ov-total">Plans <span>({overviewSum})</span></p>
               <div className="seg-bar">
                 {overview.map(c => (
                   <i key={c.key} style={{ flexGrow: c.value || 0.001, background: c.color }} />
@@ -376,7 +484,9 @@ export default function App() {
                 <ol className="rank">
                   {top3.map((e, i) => (
                     <li key={e.name}>
-                      <button onClick={() => chooseTech(e.name)} title={`Show ${e.name}`}>
+                      <button onClick={() => chooseTech(e.name)}
+                              data-tip={`${e.name}: ${e.value} new install${e.value === 1 ? '' : 's'}`}
+                              aria-label={`${e.name}, ${e.value} new install${e.value === 1 ? '' : 's'}. Open dashboard`}>
                         <span className={'medal m' + (i + 1)}>{i + 1}</span>
                         <span className="rank-main">
                           <span className="rank-row"><b>{e.name}</b></span>
@@ -393,7 +503,24 @@ export default function App() {
           </div>
         </div>
 
-        <Card icon="bolt" title="Plans by type" sub="Select a bar to see the plan or the plan list.">
+        <Card icon="chart" title="Daily trend" sub="Plans per day in the selected range">
+          {daily.length ? (
+            <ResponsiveContainer width="100%" height={220}>
+              <BarChart data={daily} margin={{ top: 20, right: 8, left: -18, bottom: 0 }}>
+                <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="var(--line)" />
+                <XAxis dataKey="label" tickLine={false} axisLine={false} interval="preserveStartEnd" />
+                <YAxis allowDecimals={false} tickLine={false} axisLine={false} />
+                <Tooltip content={<DarkTip unit=" plans" />} cursor={false} />
+                <Bar dataKey="value" radius={[6, 6, 0, 0]} maxBarSize={28}>
+                  <LabelList dataKey="value" position="top" formatter={v => (v ? v : '')} />
+                  {daily.map((d, i) => <Cell key={i} className="bar" />)}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          ) : <p className="hint">No data in this range.</p>}
+        </Card>
+
+        <Card icon="bolt" title="Plans by type" sub="Select a bar to see the plan or the job list.">
           <div className={groups.length > 1 ? 'grid' : ''}>
             {groups.map(g => (
               <div key={g.name} className={groups.length > 1 ? 'mini' : ''}>
@@ -491,7 +618,12 @@ export default function App() {
                   {techs.map(t => <option key={t} value={t}>{t}</option>)}
                 </select>
               </label>
+              <label>Search user
+                <input type="search" placeholder="Type a name..." value={dSearch}
+                       onChange={e => setDSearch(e.target.value)} />
+              </label>
               <button className="seg" onClick={resetDetail}>Reset</button>
+              <button className="apply" onClick={exportCsv} disabled={!detailAll.length}>Export CSV</button>
             </div>
 
             <div className="chips">
@@ -504,8 +636,15 @@ export default function App() {
               <table>
                 <thead>
                   <tr>
-                    <th>No</th><th>Date</th><th>Electrician</th><th>User</th>
-                    <th>New Install</th><th>Maintenance</th><th>Reinstall</th><th>Province</th>
+                    <th>No</th>
+                    {[['date', 'Date'], ['electrician', 'Electrician'], ['user', 'User'],
+                      ['N', 'New Install'], ['S', 'Maintenance'], ['R', 'Reinstall'], ['province', 'Province']].map(([key, label]) => (
+                      <th key={key} aria-sort={dSort.key === key ? (dSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                        <button className="th-btn" onClick={() => sortBy(key)}>
+                          {label}<span>{dSort.key === key ? (dSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</span>
+                        </button>
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>
