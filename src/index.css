@@ -1,7 +1,46 @@
-*,
-*::before,
-*::after { box-sizing: border-box; }
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
 
-body { margin: 0; }
+/* Theme tokens (Tailwind colors in tailwind.config.js point at these, so dark mode is automatic) */
+:root {
+  --bg: #ececef;
+  --panel: #ffffff;
+  --ink: #16171b;
+  --muted: #7a7f8a;
+  --line: #eceef2;
+  --soft: #f4f5f7;
+  --accent: #f97316;
+  --accent-soft: #fff1e6;
+  --bar: #e4e6ea;
+  --shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 6px 20px rgba(16, 24, 40, .05);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b0c0f; --panel: #15171c; --ink: #eceef2; --muted: #8b909b;
+    --line: #23262d; --soft: #1c1f26; --accent: #fb8a3c; --accent-soft: #2a1d12;
+    --bar: #2a2d35; --shadow: none;
+    color-scheme: dark;
+  }
+}
 
-#root { min-height: 100svh; }
+@layer base {
+  body { @apply bg-bg font-sans text-ink antialiased; }
+  button { @apply cursor-pointer; }
+  button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
+    @apply outline outline-2 outline-offset-2 outline-accent;
+  }
+  /* Keep date/search inputs readable and 16px on phones (stops iOS zoom-in on focus) */
+  @media (max-width: 639px) {
+    input, select { font-size: 16px; }
+  }
+}
+
+/* Recharts renders its own SVG text, so these two rules cannot be Tailwind classes in JSX */
+.recharts-text { fill: var(--muted); font-size: 12px; }
+.recharts-label-list text { fill: var(--ink); font-weight: 600; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}

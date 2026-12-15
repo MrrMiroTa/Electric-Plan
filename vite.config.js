@@ -1,5 +1,7 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
+import tailwindcss from 'tailwindcss'
+import autoprefixer from 'autoprefixer'
 
 // Runs the files in /api inside `npm run dev`, so you don't need `vercel dev` locally.
 // (On Vercel, each file in /api is deployed as a serverless function by itself.)
@@ -53,5 +55,9 @@ export default defineConfig(({ mode }) => {
   }
   // Names only, never values
   console.log(`[local-api] server variables loaded from .env: ${loaded.length ? loaded.join(', ') : '(none)'}`)
-  return { plugins: [react(), localApi()] }
+  return {
+    plugins: [react(), localApi()],
+    // Tailwind CSS (v3) through PostCSS
+    css: { postcss: { plugins: [tailwindcss('./tailwind.config.js'), autoprefixer()] } },
+  }
 })

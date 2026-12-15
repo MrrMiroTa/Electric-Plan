@@ -4,7 +4,6 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, LabelList, Cell, CartesianGrid,
 } from 'recharts'
 import LoginPage from './LoginPage.jsx'
-import './App.css'
 
 // Fast option: Google "gviz" CSV (needs the sheet shared as "Anyone with the link can view").
 // Fallback: the old "Publish to web" CSV link.
@@ -103,20 +102,51 @@ const ICONS = {
   chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
   users: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
   list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
+  menu: 'M4 6h16M4 12h16M4 18h16',
+  close: 'M6 6l12 12M18 6 6 18',
 }
 
-function Card({ icon, title, sub, right, children }) {
+const cx = (...a) => a.filter(Boolean).join(' ')
+
+// Reusable Tailwind class sets
+const inputCls = 'w-full rounded-[10px] border border-line bg-soft px-3 py-2.5 text-sm text-ink sm:w-auto sm:min-w-[150px]'
+const btnPrimary = 'rounded-xl bg-accent px-5 py-2.5 text-sm font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50'
+const btnGhost = 'rounded-xl border border-line px-4 py-2.5 text-sm font-medium text-muted transition hover:text-ink'
+const thCls = 'whitespace-nowrap border-b border-line bg-soft px-3.5 py-3 text-left text-xs font-semibold text-muted'
+const tdCls = 'border-b border-line px-3.5 py-3'
+const tfCls = 'border-t border-line bg-soft px-3.5 py-3 font-bold'
+const navCls = on => cx(
+  'flex w-full items-center gap-2.5 whitespace-nowrap rounded-[10px] px-3 py-2.5 text-sm font-medium transition',
+  on ? 'bg-accent-soft font-semibold text-accent' : 'text-muted hover:bg-soft hover:text-ink')
+const segCls = on => cx('rounded-[9px] px-[18px] py-2 text-sm font-medium transition', on ? 'bg-accent text-white' : 'text-muted hover:text-ink')
+
+// true on phones (< 640px); used to make charts fit small screens
+function useIsMobile() {
+  const q = '(max-width: 639px)'
+  const [m, setM] = useState(() => window.matchMedia(q).matches)
+  useEffect(() => {
+    const mq = window.matchMedia(q)
+    const on = e => setM(e.matches)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  return m
+}
+
+function Card({ icon, title, sub, right, fill, children }) {
   return (
-    <section className="card">
-      <header className="card-head">
-        <span className="card-icon"><Icon d={ICONS[icon]} /></span>
-        <div className="card-title">
-          <h2>{title}</h2>
-          {sub && <p>{sub}</p>}
+    <section className={cx('min-w-0 overflow-hidden rounded-[18px] border border-line bg-panel shadow-card', fill && 'flex flex-col')}>
+      <header className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3.5 sm:px-[18px]">
+        <span className="grid h-9 w-9 flex-none place-items-center rounded-[10px] bg-soft text-muted">
+          <Icon d={ICONS[icon]} />
+        </span>
+        <div className="min-w-0 flex-1 basis-40">
+          <h2 className="text-[0.98rem] font-semibold">{title}</h2>
+          {sub && <p className="mt-0.5 text-[0.8rem] text-muted">{sub}</p>}
         </div>
         {right}
       </header>
-      <div className="card-body">{children}</div>
+      <div className={cx('p-3 sm:p-[18px]', fill && 'flex flex-1 flex-col')}>{children}</div>
     </section>
   )
 }
@@ -125,19 +155,71 @@ function DarkTip({ active, payload, label, unit = '' }) {
   if (!active || !payload?.length) return null
   const p = payload[0].payload
   return (
-    <div className="tip">
-      <div className="tip-row">
-        <i style={{ background: p.color || 'var(--accent)' }} />
+    <div className="rounded-[10px] bg-[#16171b] px-3 py-2 text-[0.82rem] text-white shadow-lg">
+      <div className="flex items-center gap-2">
+        <i className="h-2 w-2 rounded-sm" style={{ background: p.color || 'var(--accent)' }} />
         <b>{payload[0].value}{unit}</b>
         {p.pct !== undefined && <b>{p.pct}%</b>}
-        <span>{p.label || label}</span>
+        <span className="text-[#b6bac3]">{p.label || label}</span>
       </div>
     </div>
   )
 }
 
+function ProvinceBadge({ value }) {
+  return (
+    <span className={cx('inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold',
+      value === 'Yes' ? 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300' : 'bg-soft text-muted')}>
+      {value}
+    </span>
+  )
+}
+
+// Phone layout for the record tables: one card per record instead of a wide table
+function RecordCards({ rows, empty }) {
+  if (!rows.length) return <p className="py-6 text-center text-sm text-muted md:hidden">{empty}</p>
+  return (
+    <ul className="grid gap-2 md:hidden">
+      {rows.map((r, i) => (
+        <li key={r.id} className="rounded-xl border border-line bg-soft p-3">
+          <div className="flex items-start justify-between gap-2">
+            <b className="text-sm">{i + 1}. {r.electrician}</b>
+            <span className="text-xs text-muted">{r.date}</span>
+          </div>
+          <p className="mt-1 text-sm text-muted">{r.user}{r.staff ? ` · ${r.staff}` : ''}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+            {CATS.filter(c => r[c.key] > 0).map(c => (
+              <span key={c.key} className="inline-flex items-center gap-1.5 rounded-full bg-panel px-2.5 py-1 font-medium">
+                <i className="h-2 w-2 rounded-sm" style={{ background: c.color }} />{c.label} {r[c.key]}
+              </span>
+            ))}
+            {r.province && <><span className="text-muted">Province</span><ProvinceBadge value={r.province} /></>}
+          </div>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 export default function App() {
   const [rows, setRows] = useState([])
+  const isMobile = useIsMobile()
+  const [menuOpen, setMenuOpen] = useState(false) // phone drawer menu
+
+  // Drawer: close with Escape, lock page scroll while open, close when the screen becomes wide
+  useEffect(() => {
+    if (!menuOpen) return
+    const onKey = e => { if (e.key === 'Escape') setMenuOpen(false) }
+    window.addEventListener('keydown', onKey)
+    document.body.style.overflow = 'hidden'
+    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = '' }
+  }, [menuOpen])
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)')
+    const on = e => { if (e.matches) setMenuOpen(false) }
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
   const [error, setError] = useState('')
   const [updatedAt, setUpdatedAt] = useState(null)
   const [auth, setAuth] = useState(USE_API ? 'checking' : 'in') // 'checking' | 'out' | 'in'
@@ -366,295 +448,376 @@ export default function App() {
   const overview = totalsOf(filtered)
   const overviewSum = overview.reduce((n, c) => n + c.value, 0)
 
-  if (auth === 'checking') return <div className="login-wrap"><p className="hint">Loading...</p></div>
+  if (auth === 'checking') return <div className="grid min-h-svh place-items-center text-sm text-muted">Loading...</div>
   if (auth === 'out') return <LoginPage onSuccess={() => setAuth('in')} />
 
+  const go = fn => () => { fn(); setMenuOpen(false) } // run the action and close the drawer
+
+  const axisProps = isMobile
+    ? { angle: -40, textAnchor: 'end', height: 58, interval: 0 }
+    : { interval: 0 }
+
   return (
-    <div className="shell">
-      <aside className="side">
-        <div className="brand">
-          <a className="logo" href="/"><Icon d={ICONS.bolt} /></a>
-          <b>ElectricHub</b>
+    <div className="mx-auto min-h-svh max-w-[1320px] bg-soft lg:my-4 lg:grid lg:min-h-[calc(100svh-2rem)] lg:grid-cols-[232px_1fr] lg:overflow-hidden lg:rounded-3xl lg:shadow-card">
+      {/* Phone: top bar with a hamburger button */}
+      <div className="sticky top-0 z-20 flex items-center gap-3 border-b border-line bg-panel px-3 py-2.5 lg:hidden">
+        <button onClick={() => setMenuOpen(true)} aria-label="Open menu" aria-expanded={menuOpen} aria-controls="sidebar"
+                className="grid h-10 w-10 flex-none place-items-center rounded-xl border border-line text-ink transition hover:bg-soft">
+          <Icon d={ICONS.menu} />
+        </button>
+        <a href="/" className="grid h-8 w-8 flex-none place-items-center rounded-[10px] bg-ink text-panel" aria-label="Home">
+          <Icon d={ICONS.bolt} />
+        </a>
+        <b className="text-[1.02rem]">ElectricHub</b>
+        <span className="ml-auto truncate text-xs text-muted">{page === 'detail' ? 'Plan Detail' : tech || 'Dashboard'}</span>
+      </div>
+
+      {/* Dark overlay behind the drawer (phone only) */}
+      {menuOpen && <div className="fixed inset-0 z-30 bg-black/50 lg:hidden" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
+
+      {/* Sidebar: slide-in drawer on phones, fixed column on desktop */}
+      <aside id="sidebar"
+             className={cx(
+               'fixed inset-y-0 left-0 z-40 flex w-72 max-w-[85vw] flex-col overflow-y-auto border-r border-line bg-panel p-5 shadow-xl transition-[transform,visibility] duration-200',
+               'lg:visible lg:static lg:z-auto lg:w-auto lg:max-w-none lg:translate-x-0 lg:overflow-visible lg:shadow-none',
+               menuOpen ? 'visible translate-x-0' : 'invisible -translate-x-full')}>
+        <div className="flex items-center justify-between px-2 pb-4">
+          <div className="flex items-center gap-2.5">
+            <a href="/" className="grid h-[34px] w-[34px] place-items-center rounded-[10px] bg-ink text-panel" aria-label="Home">
+              <Icon d={ICONS.bolt} />
+            </a>
+            <b className="text-[1.05rem]">ElectricHub</b>
+          </div>
+          <button onClick={() => setMenuOpen(false)} aria-label="Close menu"
+                  className="grid h-9 w-9 place-items-center rounded-xl text-muted transition hover:bg-soft hover:text-ink lg:hidden">
+            <Icon d={ICONS.close} />
+          </button>
         </div>
 
-        <p className="side-label">Management</p>
-        <button className={page === 'dashboard' && !tech ? 'nav on' : 'nav'} onClick={() => chooseTech(null)}>
-          <Icon d={ICONS.dash} /> Dashboard
-        </button>
-        <button className={page === 'detail' ? 'nav on' : 'nav'} onClick={() => setPage('detail')}>
-          <Icon d={ICONS.list} /> Plan Detail
-        </button>
+        <p className="mx-2.5 mb-1.5 mt-2 text-xs text-muted">Management</p>
+        <nav className="flex flex-col gap-0.5">
+          <button className={navCls(page === 'dashboard' && !tech)} onClick={go(() => chooseTech(null))}>
+            <Icon d={ICONS.dash} /> Dashboard
+          </button>
+          <button className={navCls(page === 'detail')} onClick={go(() => setPage('detail'))}>
+            <Icon d={ICONS.list} /> Plan Detail
+          </button>
 
-        <p className="side-label">Electricians</p>
-        <div className="nav-list">
+          <p className="mx-2.5 mb-1.5 mt-3.5 text-xs text-muted">Electricians</p>
           {techs.map(t => (
-            <button key={t} className={page === 'dashboard' && tech === t ? 'nav on' : 'nav'} onClick={() => chooseTech(t)}>
+            <button key={t} className={navCls(page === 'dashboard' && tech === t)} onClick={go(() => chooseTech(t))}>
               <Icon d={ICONS.users} /> {t}
             </button>
           ))}
-        </div>
+        </nav>
 
-        <div className="workspace">
-          <a className="logo" href="/"><Icon d={ICONS.bolt} /></a>
-          <div><small>Workspace</small><b>Electric Plan</b></div>
+        <div className="mt-auto pt-4">
+          <div className="flex items-center gap-2.5 border-t border-line p-2.5">
+            <a href="/" className="grid h-7 w-7 place-items-center rounded-lg bg-accent text-white" aria-label="Home">
+              <Icon d={ICONS.bolt} />
+            </a>
+            <div className="grid"><small className="text-[0.7rem] text-muted">Workspace</small><b className="text-[0.85rem]">Electric Plan</b></div>
+          </div>
+          {USE_API && <button className={navCls(false)} onClick={logout}>Sign out</button>}
         </div>
-        {USE_API && <button className="nav signout" onClick={logout}>Sign out</button>}
       </aside>
 
-      <main className="main">
-        <header className="topbar">
-          <div className="pill">
-            <span className={error ? 'dot off' : 'dot'} />
+      <main className="flex min-w-0 flex-col gap-4 p-3 sm:p-4 lg:p-5">
+        <header className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[14px] border border-line bg-panel px-4 py-3 shadow-card">
+            <span className={cx('h-[9px] w-[9px] rounded-full',
+              error ? 'bg-red-500 shadow-[0_0_0_4px_rgba(239,68,68,.18)]' : 'bg-[#22c58b] shadow-[0_0_0_4px_rgba(34,197,139,.18)]')} />
             <b>Installations</b>
-            <span className="muted">{page === 'detail' ? 'Plan Detail' : tech || 'All electricians'}</span>
-            <span className="updated">
+            <span className="text-sm text-muted">{page === 'detail' ? 'Plan Detail' : tech || 'All electricians'}</span>
+            <span className="border-l border-line pl-3 text-xs text-muted">
               Last updated {updatedAt ? updatedAt.toLocaleTimeString() : '...'}
             </span>
           </div>
+
           {page === 'dashboard' && (
-          <div className="dates">
-            <label>From <input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label>
-            <label>To <input type="date" value={to} onChange={e => setTo(e.target.value)} /></label>
-            <button className="apply" onClick={() => setRange({ from, to })}>Apply</button>
-          </div>
+            <div className="grid grid-cols-2 items-end gap-2 rounded-[14px] border border-line bg-panel p-2.5 shadow-card sm:flex sm:items-center sm:p-1.5 sm:pl-3.5">
+              <label className="grid gap-1 text-xs text-muted sm:flex sm:items-center sm:gap-2 sm:text-sm">From
+                <input type="date" value={from} onChange={e => setFrom(e.target.value)}
+                       className="w-full rounded-lg bg-soft px-2.5 py-2 text-sm text-ink sm:w-auto" />
+              </label>
+              <label className="grid gap-1 text-xs text-muted sm:flex sm:items-center sm:gap-2 sm:text-sm">To
+                <input type="date" value={to} onChange={e => setTo(e.target.value)}
+                       className="w-full rounded-lg bg-soft px-2.5 py-2 text-sm text-ink sm:w-auto" />
+              </label>
+              <button className={cx(btnPrimary, 'col-span-2 sm:col-auto')} onClick={() => setRange({ from, to })}>Apply</button>
+            </div>
           )}
         </header>
 
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && <p className="rounded-xl bg-red-50 px-3.5 py-2.5 text-red-600 dark:bg-red-950 dark:text-red-300" role="alert">{error}</p>}
 
         {page === 'dashboard' ? (
-        <>
-        <div className="top-grid">
-          <Card icon="chart" title="Plan" sub="Quantity by No. Select a bar for View or Detail."
-                right={
-                  <div className="big-wrap">
-                    <div className="big"><b>{filtered.length}</b><span>plans</span></div>
-                    {compare && (
-                      <small className={'delta ' + (compare.pct === null ? '' : compare.pct >= 0 ? 'up' : 'down')}>
-                        {compare.pct === null
-                          ? `Previous period: ${compare.prev}`
-                          : `${compare.pct > 0 ? '↑' : compare.pct < 0 ? '↓' : '→'} ${Math.abs(compare.pct)}% vs previous period (${compare.prev})`}
-                      </small>
-                    )}
-                  </div>}>
-            {planData.length ? (
-              <div className="plan-chart"><div className="abs">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={planData} margin={{ top: 22, right: 8, left: -18, bottom: 0 }}>
-                  <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="var(--line)" />
-                  <XAxis dataKey="label" tickLine={false} axisLine={false} />
-                  <YAxis allowDecimals={false} tickLine={false} axisLine={false} />
-                  <Tooltip content={<DarkTip unit=" plans" />} cursor={false} />
-                  <Bar dataKey="value" radius={[8, 8, 0, 0]} cursor="pointer" maxBarSize={56}
-                       onClick={pickPlan}>
-                    <LabelList dataKey="value" position="top" />
-                    <LabelList dataKey="pctText" content={({ x, y, width, height, value }) =>
-                      Number(height) >= 20 ? (
-                        <text x={Number(x) + Number(width) / 2} y={Number(y) + Number(height) / 2}
-                              textAnchor="middle" dominantBaseline="central" className="pct-label">
-                          {value}
-                        </text>
-                      ) : null} />
-                    {planData.map(d => {
-                      const on = picked?.src === 'plan' && picked.tech === d.tech && picked.date === d.date
-                      return <Cell key={d.label} className={on ? 'bar on' : 'bar'} />
-                    })}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-              </div></div>
-            ) : <p className="hint">No data yet.</p>}
-          </Card>
+          <>
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]">
+              <Card fill icon="chart" title="Plan" sub="Quantity by No. Select a bar for View or Detail."
+                    right={
+                      <div className="grid justify-items-end gap-0.5">
+                        <div className="flex items-baseline gap-1.5">
+                          <b className="text-[1.7rem] leading-none tracking-tight">{filtered.length}</b>
+                          <span className="text-sm text-muted">plans</span>
+                        </div>
+                        {compare && (
+                          <small className={cx('text-[0.78rem] font-semibold',
+                            compare.pct === null ? 'text-muted' : compare.pct >= 0 ? 'text-green-600' : 'text-red-600')}>
+                            {compare.pct === null
+                              ? `Previous period: ${compare.prev}`
+                              : `${compare.pct > 0 ? '↑' : compare.pct < 0 ? '↓' : '→'} ${Math.abs(compare.pct)}% vs previous period (${compare.prev})`}
+                          </small>
+                        )}
+                      </div>}>
+                {planData.length ? (
+                  <div className="relative min-h-[270px] flex-1 sm:min-h-[300px]">
+                    <div className="absolute inset-0">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={planData} margin={{ top: 22, right: 8, left: -18, bottom: 0 }}>
+                          <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="var(--line)" />
+                          <XAxis dataKey="label" tickLine={false} axisLine={false} {...axisProps} />
+                          <YAxis allowDecimals={false} tickLine={false} axisLine={false} />
+                          <Tooltip content={<DarkTip unit=" plans" />} cursor={false} />
+                          <Bar dataKey="value" radius={[8, 8, 0, 0]} cursor="pointer" maxBarSize={56} onClick={pickPlan}>
+                            <LabelList dataKey="value" position="top" />
+                            <LabelList dataKey="pctText" content={({ x, y, width, height, value }) =>
+                              Number(height) >= 20 && Number(width) >= 30 ? (
+                                <text x={Number(x) + Number(width) / 2} y={Number(y) + Number(height) / 2}
+                                      textAnchor="middle" dominantBaseline="central"
+                                      className="pointer-events-none fill-ink text-[11px] font-semibold sm:text-[13px]">
+                                  {value}
+                                </text>
+                              ) : null} />
+                            {planData.map(d => {
+                              const on = picked?.src === 'plan' && picked.tech === d.tech && picked.date === d.date
+                              return <Cell key={d.label} className={on ? 'fill-accent' : 'fill-bar transition-colors hover:fill-accent'} />
+                            })}
+                          </Bar>
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                ) : <p className="text-sm text-muted">No data yet.</p>}
+              </Card>
 
-          <div className="stack">
-            <Card icon="list" title="Plan overview" sub="Spread across all plan types">
-              <p className="ov-total">Plans <span>({overviewSum})</span></p>
-              <div className="seg-bar">
-                {overview.map(c => (
-                  <i key={c.key} style={{ flexGrow: c.value || 0.001, background: c.color }} />
-                ))}
-              </div>
-              <ul className="ov-list">
-                {overview.map(c => (
-                  <li key={c.key}>
-                    <span><i style={{ background: c.color }} />{c.label}</span>
-                    <b>{c.value}</b>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-
-            <Card icon="users" title="Top 3 New Install" sub="Electricians with the most new installs">
-              {top3.length ? (
-                <ol className="rank">
-                  {top3.map((e, i) => (
-                    <li key={e.name}>
-                      <button onClick={() => chooseTech(e.name)}
-                              data-tip={`${e.name}: ${e.value} new install${e.value === 1 ? '' : 's'}`}
-                              aria-label={`${e.name}, ${e.value} new install${e.value === 1 ? '' : 's'}. Open dashboard`}>
-                        <span className={'medal m' + (i + 1)}>{i + 1}</span>
-                        <span className="rank-main">
-                          <span className="rank-row"><b>{e.name}</b></span>
-                          <span className="rank-track">
-                            <i style={{ width: `${top3[0].value ? (e.value / top3[0].value) * 100 : 0}%` }} />
-                          </span>
+              <div className="flex min-w-0 flex-col gap-4">
+                <Card icon="list" title="Plan overview" sub="Spread across all plan types">
+                  <p className="mb-3 font-semibold">Plans <span className="font-medium text-muted">({overviewSum})</span></p>
+                  <div className="mb-[18px] flex h-2.5 gap-1.5">
+                    {overview.map(c => (
+                      <i key={c.key} className="min-w-1.5 rounded-full" style={{ flexGrow: c.value || 0.001, background: c.color }} />
+                    ))}
+                  </div>
+                  <ul className="grid gap-3">
+                    {overview.map(c => (
+                      <li key={c.key} className="flex items-center justify-between text-[0.92rem]">
+                        <span className="flex items-center gap-2.5 text-muted">
+                          <i className="inline-block h-2.5 w-2.5 rounded-[3px]" style={{ background: c.color }} />{c.label}
                         </span>
-                      </button>
-                    </li>
-                  ))}
-                </ol>
-              ) : <p className="hint">No data yet.</p>}
-            </Card>
-          </div>
-        </div>
+                        <b>{c.value}</b>
+                      </li>
+                    ))}
+                  </ul>
+                </Card>
 
-        <Card icon="chart" title="Daily trend" sub="Plans per day in the selected range">
-          {daily.length ? (
-            <ResponsiveContainer width="100%" height={220}>
-              <BarChart data={daily} margin={{ top: 20, right: 8, left: -18, bottom: 0 }}>
-                <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="var(--line)" />
-                <XAxis dataKey="label" tickLine={false} axisLine={false} interval="preserveStartEnd" />
-                <YAxis allowDecimals={false} tickLine={false} axisLine={false} />
-                <Tooltip content={<DarkTip unit=" plans" />} cursor={false} />
-                <Bar dataKey="value" radius={[6, 6, 0, 0]} maxBarSize={28}>
-                  <LabelList dataKey="value" position="top" formatter={v => (v ? v : '')} />
-                  {daily.map((d, i) => <Cell key={i} className="bar" />)}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          ) : <p className="hint">No data in this range.</p>}
-        </Card>
+                <Card icon="users" title="Top 3 New Install" sub="Electricians with the most new installs">
+                  {top3.length ? (
+                    <ol className="grid gap-1.5">
+                      {top3.map((e, i) => {
+                        const tip = `${e.name}: ${e.value} new install${e.value === 1 ? '' : 's'}`
+                        return (
+                          <li key={e.name}>
+                            <button onClick={() => chooseTech(e.name)} aria-label={`${tip}. Open dashboard`}
+                                    className="group relative flex w-full items-center gap-3 rounded-xl p-2 text-left transition hover:bg-soft">
+                              <span className={cx('grid h-[30px] w-[30px] flex-none place-items-center rounded-full text-[0.85rem] font-bold text-white',
+                                ['bg-amber-500', 'bg-slate-400', 'bg-orange-700'][i])}>{i + 1}</span>
+                              <span className="grid min-w-0 flex-1 gap-1.5">
+                                <b className="truncate text-[0.92rem]">{e.name}</b>
+                                <span className="block h-1.5 overflow-hidden rounded-full bg-line">
+                                  <i className="block h-full rounded-full bg-accent"
+                                     style={{ width: `${top3[0].value ? (e.value / top3[0].value) * 100 : 0}%` }} />
+                                </span>
+                              </span>
+                              <span role="tooltip"
+                                    className="pointer-events-none absolute bottom-[calc(100%-4px)] left-12 z-10 hidden whitespace-nowrap rounded-lg bg-[#16171b] px-2.5 py-1.5 text-[0.8rem] font-semibold text-white shadow-lg group-hover:block group-focus-visible:block">
+                                {tip}
+                              </span>
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ol>
+                  ) : <p className="text-sm text-muted">No data yet.</p>}
+                </Card>
+              </div>
+            </div>
 
-        <Card icon="bolt" title="Plans by type" sub="Select a bar to see the plan or the job list.">
-          <div className={groups.length > 1 ? 'grid' : ''}>
-            {groups.map(g => (
-              <div key={g.name} className={groups.length > 1 ? 'mini' : ''}>
-                {groups.length > 1 && <h3>{g.name}</h3>}
-                <ResponsiveContainer width="100%" height={groups.length > 1 ? 210 : 280}>
-                  <BarChart data={g.totals} margin={{ top: 20, right: 8, left: -18, bottom: 0 }}>
+            <Card icon="chart" title="Daily trend" sub="Plans per day in the selected range">
+              {daily.length ? (
+                <ResponsiveContainer width="100%" height={isMobile ? 190 : 220}>
+                  <BarChart data={daily} margin={{ top: 20, right: 8, left: -18, bottom: 0 }}>
                     <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="var(--line)" />
-                    <XAxis dataKey="label" tickLine={false} axisLine={false} />
+                    <XAxis dataKey="label" tickLine={false} axisLine={false} interval="preserveStartEnd" />
                     <YAxis allowDecimals={false} tickLine={false} axisLine={false} />
-                    <Tooltip content={<DarkTip />} cursor={false} />
-                    <Bar dataKey="value" radius={[8, 8, 0, 0]} cursor="pointer" maxBarSize={56}
-                         onClick={d => pickType(g.name, d.key)}>
-                      <LabelList dataKey="value" position="top" />
-                      {g.totals.map(c => (
-                        <Cell key={c.key} fill={c.color}
-                          fillOpacity={picked?.src !== 'type' || (picked.tech === g.name && picked.key === c.key) ? 1 : 0.35} />
-                      ))}
+                    <Tooltip content={<DarkTip unit=" plans" />} cursor={false} />
+                    <Bar dataKey="value" radius={[6, 6, 0, 0]} maxBarSize={28}>
+                      <LabelList dataKey="value" position="top" formatter={v => (v ? v : '')} />
+                      {daily.map((d, i) => <Cell key={i} className="fill-bar" />)}
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>
+              ) : <p className="text-sm text-muted">No data in this range.</p>}
+            </Card>
+
+            <Card icon="bolt" title="Plans by type" sub="Select a bar to see the plan or the job list.">
+              <div className={groups.length > 1 ? 'grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3' : ''}>
+                {groups.map(g => (
+                  <div key={g.name} className={groups.length > 1 ? 'rounded-[14px] border border-line px-3 pb-1.5 pt-3.5 sm:px-3.5' : ''}>
+                    {groups.length > 1 && <h3 className="mb-1 text-[0.92rem] font-semibold">{g.name}</h3>}
+                    <ResponsiveContainer width="100%" height={groups.length > 1 ? 210 : 280}>
+                      <BarChart data={g.totals} margin={{ top: 20, right: 8, left: -18, bottom: 0 }}>
+                        <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="var(--line)" />
+                        <XAxis dataKey="label" tickLine={false} axisLine={false} interval={0} />
+                        <YAxis allowDecimals={false} tickLine={false} axisLine={false} />
+                        <Tooltip content={<DarkTip />} cursor={false} />
+                        <Bar dataKey="value" radius={[8, 8, 0, 0]} cursor="pointer" maxBarSize={56}
+                             onClick={d => pickType(g.name, d.key)}>
+                          <LabelList dataKey="value" position="top" />
+                          {g.totals.map(c => (
+                            <Cell key={c.key} fill={c.color}
+                              fillOpacity={picked?.src !== 'type' || (picked.tech === g.name && picked.key === c.key) ? 1 : 0.35} />
+                          ))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                ))}
+                {!groups.length && <p className="text-sm text-muted">No data yet.</p>}
               </div>
-            ))}
-            {!groups.length && <p className="hint">No data yet.</p>}
-          </div>
-        </Card>
+            </Card>
 
-        {picked && (
-          <div className="choice" role="group" aria-label="Options">
-            <span>{picked.tech}{cat ? `: ${cat.label}` : ''}{picked.date ? `: ${picked.date}` : ''}</span>
-            <button className={mode === 'view' ? 'seg on' : 'seg'} onClick={() => setMode('view')}>View</button>
-            <button className={mode === 'detail' ? 'seg on' : 'seg'} onClick={() => setMode('detail')}>Detail</button>
-          </div>
-        )}
+            {picked && (
+              <div className="inline-flex max-w-full flex-wrap items-center gap-1 self-start rounded-xl border border-line bg-panel p-1 text-sm text-muted shadow-card"
+                   role="group" aria-label="Options">
+                <span className="px-3 font-semibold text-ink">
+                  {picked.tech}{cat ? `: ${cat.label}` : ''}{picked.date ? `: ${picked.date}` : ''}
+                </span>
+                <button className={segCls(mode === 'view')} onClick={() => setMode('view')}>View</button>
+                <button className={segCls(mode === 'detail')} onClick={() => setMode('detail')}>Detail</button>
+              </div>
+            )}
 
-        {mode === 'view' && (
-          <Card icon="chart" title={`Plan: ${picked.tech}`}
-                sub={picked.date ? `Date ${picked.date}` : 'New Install, Maintenance and Reinstall'}>
-            <ResponsiveContainer width="100%" height={300}>
-              <BarChart data={viewData} margin={{ top: 22, right: 8, left: -18, bottom: 0 }}>
-                <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="var(--line)" />
-                <XAxis dataKey="label" tickLine={false} axisLine={false} />
-                <YAxis allowDecimals={false} tickLine={false} axisLine={false} />
-                <Tooltip content={<DarkTip />} cursor={false} />
-                <Bar dataKey="value" radius={[8, 8, 0, 0]} maxBarSize={72}>
-                  <LabelList dataKey="value" position="top" />
-                  {viewData.map(c => <Cell key={c.key} fill={c.color} />)}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </Card>
-        )}
+            {mode === 'view' && (
+              <Card icon="chart" title={`Plan: ${picked.tech}`}
+                    sub={picked.date ? `Date ${picked.date}` : 'New Install, Maintenance and Reinstall'}>
+                <ResponsiveContainer width="100%" height={isMobile ? 240 : 300}>
+                  <BarChart data={viewData} margin={{ top: 22, right: 8, left: -18, bottom: 0 }}>
+                    <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="var(--line)" />
+                    <XAxis dataKey="label" tickLine={false} axisLine={false} interval={0} />
+                    <YAxis allowDecimals={false} tickLine={false} axisLine={false} />
+                    <Tooltip content={<DarkTip />} cursor={false} />
+                    <Bar dataKey="value" radius={[8, 8, 0, 0]} maxBarSize={72}>
+                      <LabelList dataKey="value" position="top" />
+                      {viewData.map(c => <Cell key={c.key} fill={c.color} />)}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </Card>
+            )}
 
-        {mode === 'detail' && (
-          <Card icon="list" title={`${picked.tech}${cat ? ': ' + cat.label : ''} plans`}
-                sub={`${detailRows.length} records`}>
-            <div className="scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th>No</th><th>Date</th><th>Electrician</th><th>User</th>
-                    <th>New Install</th><th>Maintenance</th><th>Reinstall</th><th>Province</th><th>Staff</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {detailRows.map((r, i) => (
-                    <tr key={r.id}>
-                      <td>{i + 1}</td><td>{r.date}</td><td>{r.electrician}</td><td>{r.user}</td>
-                      <td>{r.N}</td><td>{r.S}</td><td>{r.R}</td>
-                      <td><span className={'badge ' + (r.province === 'Yes' ? 'yes' : 'no')}>{r.province}</span></td>
-                      <td>{r.staff || '-'}</td>
-                    </tr>
-                  ))}
-                  {!detailRows.length && <tr><td colSpan="9">No plans match these filters.</td></tr>}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-        )}
-
-        </>
+            {mode === 'detail' && (
+              <Card icon="list" title={`${picked.tech}${cat ? ': ' + cat.label : ''} plans`}
+                    sub={`${detailRows.length} records`}>
+                <RecordCards rows={detailRows} empty="No plans match these filters." />
+                <div className="hidden overflow-x-auto rounded-xl border border-line md:block">
+                  <table className="w-full min-w-[720px] border-collapse text-sm">
+                    <thead>
+                      <tr>
+                        {['No', 'Date', 'Electrician', 'User', 'New Install', 'Maintenance', 'Reinstall', 'Province', 'Staff'].map(h => (
+                          <th key={h} className={thCls}>{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {detailRows.map((r, i) => (
+                        <tr key={r.id} className="hover:bg-soft">
+                          <td className={tdCls}>{i + 1}</td><td className={tdCls}>{r.date}</td>
+                          <td className={tdCls}>{r.electrician}</td><td className={tdCls}>{r.user}</td>
+                          <td className={tdCls}>{r.N}</td><td className={tdCls}>{r.S}</td><td className={tdCls}>{r.R}</td>
+                          <td className={tdCls}><ProvinceBadge value={r.province} /></td>
+                          <td className={tdCls}>{r.staff || '-'}</td>
+                        </tr>
+                      ))}
+                      {!detailRows.length && <tr><td className={tdCls} colSpan="9">No plans match these filters.</td></tr>}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+            )}
+          </>
         ) : (
           <Card icon="list" title="Plan Detail" sub="All electricians. Filter by date, type and electrician."
-                right={<div className="big"><b>{detailAll.length}</b><span>records</span></div>}>
-            <div className="filters">
-              <label>From <input type="date" value={dFrom} onChange={e => setDFrom(e.target.value)} /></label>
-              <label>To <input type="date" value={dTo} onChange={e => setDTo(e.target.value)} /></label>
-              <label>Type
-                <select value={dType} onChange={e => setDType(e.target.value)}>
+                right={
+                  <div className="flex items-baseline gap-1.5">
+                    <b className="text-[1.7rem] leading-none tracking-tight">{detailAll.length}</b>
+                    <span className="text-sm text-muted">records</span>
+                  </div>}>
+            <div className="mb-3.5 grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
+              <label className="grid gap-1.5 text-xs font-medium text-muted">From
+                <input type="date" className={inputCls} value={dFrom} onChange={e => setDFrom(e.target.value)} />
+              </label>
+              <label className="grid gap-1.5 text-xs font-medium text-muted">To
+                <input type="date" className={inputCls} value={dTo} onChange={e => setDTo(e.target.value)} />
+              </label>
+              <label className="grid gap-1.5 text-xs font-medium text-muted">Type
+                <select className={inputCls} value={dType} onChange={e => setDType(e.target.value)}>
                   <option value="">All types</option>
                   {CATS.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}
                 </select>
               </label>
-              <label>Electrician
-                <select value={dTech} onChange={e => setDTech(e.target.value)}>
+              <label className="grid gap-1.5 text-xs font-medium text-muted">Electrician
+                <select className={inputCls} value={dTech} onChange={e => setDTech(e.target.value)}>
                   <option value="">All electricians</option>
                   {techs.map(t => <option key={t} value={t}>{t}</option>)}
                 </select>
               </label>
               {staffs.length > 0 && (
-                <label>Staff
-                  <select value={dStaff} onChange={e => setDStaff(e.target.value)}>
+                <label className="grid gap-1.5 text-xs font-medium text-muted">Staff
+                  <select className={inputCls} value={dStaff} onChange={e => setDStaff(e.target.value)}>
                     <option value="">All staff</option>
                     {staffs.map(t => <option key={t} value={t}>{t}</option>)}
                   </select>
                 </label>
               )}
-              <label>Search user
-                <input type="search" placeholder="Type a name..." value={dSearch}
+              <label className="col-span-2 grid gap-1.5 text-xs font-medium text-muted sm:col-auto">Search user
+                <input type="search" className={inputCls} placeholder="Type a name..." value={dSearch}
                        onChange={e => setDSearch(e.target.value)} />
               </label>
-              <button className="seg" onClick={resetDetail}>Reset</button>
-              <button className="apply" onClick={exportCsv} disabled={!detailAll.length}>Export CSV</button>
+              <button className={cx(btnGhost, 'w-full sm:w-auto')} onClick={resetDetail}>Reset</button>
+              <button className={cx(btnPrimary, 'w-full sm:w-auto')} onClick={exportCsv} disabled={!detailAll.length}>Export CSV</button>
             </div>
 
-            <div className="chips">
+            <div className="mb-3.5 flex flex-wrap gap-2">
               {detailTotals.map(c => (
-                <span key={c.key} className="chip"><i style={{ background: c.color }} />{c.label} <b>{c.value}</b></span>
+                <span key={c.key} className="inline-flex items-center gap-2 rounded-full bg-soft px-3.5 py-1.5 text-[0.85rem] text-muted">
+                  <i className="h-2 w-2 rounded-sm" style={{ background: c.color }} />{c.label} <b className="text-ink">{c.value}</b>
+                </span>
               ))}
             </div>
 
-            <div className="scroll">
-              <table>
+            <RecordCards rows={detailAll} empty="No records match these filters." />
+
+            <div className="hidden overflow-x-auto rounded-xl border border-line md:block">
+              <table className="w-full min-w-[820px] border-collapse text-sm">
                 <thead>
                   <tr>
-                    <th>No</th>
+                    <th className={thCls}>No</th>
                     {[['date', 'Date'], ['electrician', 'Electrician'], ['user', 'User'],
                       ['N', 'New Install'], ['S', 'Maintenance'], ['R', 'Reinstall'], ['province', 'Province'], ['staff', 'Staff']].map(([key, label]) => (
-                      <th key={key} aria-sort={dSort.key === key ? (dSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
-                        <button className="th-btn" onClick={() => sortBy(key)}>
+                      <th key={key} className={thCls}
+                          aria-sort={dSort.key === key ? (dSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                        <button className="whitespace-nowrap font-semibold hover:text-ink" onClick={() => sortBy(key)}>
                           {label}<span>{dSort.key === key ? (dSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</span>
                         </button>
                       </th>
@@ -663,21 +826,24 @@ export default function App() {
                 </thead>
                 <tbody>
                   {detailAll.map((r, i) => (
-                    <tr key={r.id}>
-                      <td>{i + 1}</td><td>{r.date}</td><td>{r.electrician}</td><td>{r.user}</td>
-                      <td>{r.N}</td><td>{r.S}</td><td>{r.R}</td>
-                      <td><span className={'badge ' + (r.province === 'Yes' ? 'yes' : 'no')}>{r.province}</span></td>
-                      <td>{r.staff || '-'}</td>
+                    <tr key={r.id} className="hover:bg-soft">
+                      <td className={tdCls}>{i + 1}</td><td className={tdCls}>{r.date}</td>
+                      <td className={tdCls}>{r.electrician}</td><td className={tdCls}>{r.user}</td>
+                      <td className={tdCls}>{r.N}</td><td className={tdCls}>{r.S}</td><td className={tdCls}>{r.R}</td>
+                      <td className={tdCls}><ProvinceBadge value={r.province} /></td>
+                      <td className={tdCls}>{r.staff || '-'}</td>
                     </tr>
                   ))}
-                  {!detailAll.length && <tr><td colSpan="9">No records match these filters.</td></tr>}
+                  {!detailAll.length && <tr><td className={tdCls} colSpan="9">No records match these filters.</td></tr>}
                 </tbody>
                 {detailAll.length > 0 && (
                   <tfoot>
                     <tr>
-                      <td colSpan="4">Total</td>
-                      <td>{detailTotals[0].value}</td><td>{detailTotals[1].value}</td><td>{detailTotals[2].value}</td>
-                      <td></td><td></td>
+                      <td className={tfCls} colSpan="4">Total</td>
+                      <td className={tfCls}>{detailTotals[0].value}</td>
+                      <td className={tfCls}>{detailTotals[1].value}</td>
+                      <td className={tfCls}>{detailTotals[2].value}</td>
+                      <td className={tfCls}></td><td className={tfCls}></td>
                     </tr>
                   </tfoot>
                 )}
@@ -686,7 +852,7 @@ export default function App() {
           </Card>
         )}
 
-        <footer className="footer">
+        <footer className="mt-auto flex flex-col gap-1 border-t border-line px-1 pt-3.5 text-[0.8rem] text-muted sm:flex-row sm:flex-wrap sm:justify-between">
           <span>© {new Date().getFullYear()} ElectricHub · Electric Plan Dashboard</span>
           <span>
             Data from Google Sheets · refreshes every 15 s
