@@ -238,6 +238,7 @@ export default function App() {
   const [dStaff, setDStaff] = useState('')
   const [dSearch, setDSearch] = useState('')
   const [dSort, setDSort] = useState({ key: 'date', dir: 'desc' })
+  const [sSort, setSSort] = useState({ key: 'plans', dir: 'desc' }) // Electrician summary sort
 
   useEffect(() => {
     if (!USE_API) return
@@ -312,6 +313,30 @@ export default function App() {
       .sort((a, b) => b.value - a.value || b.S - a.S || b.R - a.R || a.name.localeCompare(b.name))
       .slice(0, 3)
   }, [rows, range])
+
+  // Totals for EACH electrician: plans (rows), New Install, Maintenance, Reinstall.
+  // Uses the date range only, so every electrician stays visible when one is selected.
+  const summary = useMemo(() => {
+    const f = range.from ? toDate(range.from) : null
+    const t = range.to ? toDate(range.to) : null
+    const map = new Map(techs.map(n => [n, { name: n, plans: 0, N: 0, S: 0, R: 0 }]))
+    rows.forEach(r => {
+      if ((f && !(r.d && r.d >= f)) || (t && !(r.d && r.d <= t))) return
+      const e = map.get(r.electrician)
+      if (!e) return
+      e.plans += 1; e.N += r.N; e.S += r.S; e.R += r.R
+    })
+    return [...map.values()].sort((a, b) => {
+      const x = a[sSort.key], y = b[sSort.key]
+      const c = typeof x === 'string' ? x.localeCompare(y) : x - y
+      return (sSort.dir === 'asc' ? c : -c) || a.name.localeCompare(b.name)
+    })
+  }, [rows, techs, range, sSort])
+  const summaryTotal = summary.reduce(
+    (a, e) => ({ plans: a.plans + e.plans, N: a.N + e.N, S: a.S + e.S, R: a.R + e.R }),
+    { plans: 0, N: 0, S: 0, R: 0 })
+  const sortSummary = key =>
+    setSSort(s => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'name' ? 'asc' : 'desc' }))
 
   // Jobs by type: All selected -> one chart per electrician. One selected -> one chart.
   const groups = useMemo(
@@ -469,7 +494,7 @@ export default function App() {
           <Icon d={ICONS.bolt} />
         </a>
         <b className="text-[1.02rem]">ElectricHub</b>
-        <span className="ml-auto truncate text-xs text-muted">{page === 'detail' ? 'Plan Detail' : tech || 'Dashboard'}</span>
+        <span className="ml-auto truncate text-xs text-muted">{page === 'detail' ? 'Plan Detail' : page === 'summary' ? 'Electrician Summary' : tech || 'Dashboard'}</span>
       </div>
 
       {/* Dark overlay behind the drawer (phone only) */}
@@ -498,6 +523,9 @@ export default function App() {
         <nav className="flex flex-col gap-0.5">
           <button className={navCls(page === 'dashboard' && !tech)} onClick={go(() => chooseTech(null))}>
             <Icon d={ICONS.dash} /> Dashboard
+          </button>
+          <button className={navCls(page === 'summary')} onClick={go(() => setPage('summary'))}>
+            <Icon d={ICONS.chart} /> Electrician Summary
           </button>
           <button className={navCls(page === 'detail')} onClick={go(() => setPage('detail'))}>
             <Icon d={ICONS.list} /> Plan Detail
@@ -528,13 +556,13 @@ export default function App() {
             <span className={cx('h-[9px] w-[9px] rounded-full',
               error ? 'bg-red-500 shadow-[0_0_0_4px_rgba(239,68,68,.18)]' : 'bg-[#22c58b] shadow-[0_0_0_4px_rgba(34,197,139,.18)]')} />
             <b>Installations</b>
-            <span className="text-sm text-muted">{page === 'detail' ? 'Plan Detail' : tech || 'All electricians'}</span>
+            <span className="text-sm text-muted">{page === 'detail' ? 'Plan Detail' : page === 'summary' ? 'Electrician Summary' : tech || 'All electricians'}</span>
             <span className="border-l border-line pl-3 text-xs text-muted">
               Last updated {updatedAt ? updatedAt.toLocaleTimeString() : '...'}
             </span>
           </div>
 
-          {page === 'dashboard' && (
+          {(page === 'dashboard' || page === 'summary') && (
             <div className="grid grid-cols-2 items-end gap-2 rounded-[14px] border border-line bg-panel p-2.5 shadow-card sm:flex sm:items-center sm:p-1.5 sm:pl-3.5">
               <label className="grid gap-1 text-xs text-muted sm:flex sm:items-center sm:gap-2 sm:text-sm">From
                 <input type="date" value={from} onChange={e => setFrom(e.target.value)}
@@ -551,7 +579,7 @@ export default function App() {
 
         {error && <p className="rounded-xl bg-red-50 px-3.5 py-2.5 text-red-600 dark:bg-red-950 dark:text-red-300" role="alert">{error}</p>}
 
-        {page === 'dashboard' ? (
+        {page === 'dashboard' && (
           <>
             <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(260px,1fr)]">
               <Card fill icon="chart" title="Plan" sub="Quantity by No. Select a bar for View or Detail."
@@ -756,7 +784,91 @@ export default function App() {
               </Card>
             )}
           </>
-        ) : (
+        )}
+
+        {page === 'summary' && (
+          <Card icon="users" title="Electrician summary"
+                sub="Total plans, new install, maintenance and reinstall for each electrician">
+            {summary.length ? (
+              <>
+                {/* Phone: one card per electrician */}
+                <ul className="grid gap-2 md:hidden">
+                  {summary.map(e => (
+                    <li key={e.name}>
+                      <button onClick={() => chooseTech(e.name)}
+                              className="w-full rounded-xl border border-line bg-soft p-3 text-left transition hover:border-accent">
+                        <div className="flex items-center justify-between gap-2">
+                          <b className="text-sm">{e.name}</b>
+                          <span className="text-sm"><b>{e.plans}</b> <span className="text-muted">plans</span></span>
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
+                          {CATS.map(c => (
+                            <span key={c.key} className="inline-flex items-center gap-1.5 rounded-full bg-panel px-2.5 py-1 font-medium">
+                              <i className="h-2 w-2 rounded-sm" style={{ background: c.color }} />{c.label} {e[c.key]}
+                            </span>
+                          ))}
+                        </div>
+                      </button>
+                    </li>
+                  ))}
+                  <li className="rounded-xl border border-line bg-panel p-3">
+                    <div className="flex items-center justify-between"><b className="text-sm">Total</b>
+                      <span className="text-sm"><b>{summaryTotal.plans}</b> <span className="text-muted">plans</span></span></div>
+                    <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
+                      {CATS.map(c => (
+                        <span key={c.key} className="inline-flex items-center gap-1.5 rounded-full bg-soft px-2.5 py-1 font-medium">
+                          <i className="h-2 w-2 rounded-sm" style={{ background: c.color }} />{c.label} {summaryTotal[c.key]}
+                        </span>
+                      ))}
+                    </div>
+                  </li>
+                </ul>
+
+                {/* Tablet / desktop: table */}
+                <div className="hidden overflow-x-auto rounded-xl border border-line md:block">
+                  <table className="w-full min-w-[560px] border-collapse text-sm">
+                    <thead>
+                      <tr>
+                        {[['name', 'Electrician'], ['plans', 'Plans'], ['N', 'New Install'], ['S', 'Maintenance'], ['R', 'Reinstall']].map(([key, label]) => (
+                          <th key={key} className={cx(thCls, key !== 'name' && 'text-right')}
+                              aria-sort={sSort.key === key ? (sSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                            <button className="whitespace-nowrap font-semibold hover:text-ink" onClick={() => sortSummary(key)}>
+                              {label}<span>{sSort.key === key ? (sSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</span>
+                            </button>
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {summary.map(e => (
+                        <tr key={e.name} className="hover:bg-soft">
+                          <td className={tdCls}>
+                            <button className="font-medium hover:text-accent" onClick={() => chooseTech(e.name)}>{e.name}</button>
+                          </td>
+                          <td className={cx(tdCls, 'text-right font-semibold tabular-nums')}>{e.plans}</td>
+                          <td className={cx(tdCls, 'text-right tabular-nums')}>{e.N}</td>
+                          <td className={cx(tdCls, 'text-right tabular-nums')}>{e.S}</td>
+                          <td className={cx(tdCls, 'text-right tabular-nums')}>{e.R}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr>
+                        <td className={tfCls}>Total</td>
+                        <td className={cx(tfCls, 'text-right tabular-nums')}>{summaryTotal.plans}</td>
+                        <td className={cx(tfCls, 'text-right tabular-nums')}>{summaryTotal.N}</td>
+                        <td className={cx(tfCls, 'text-right tabular-nums')}>{summaryTotal.S}</td>
+                        <td className={cx(tfCls, 'text-right tabular-nums')}>{summaryTotal.R}</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </>
+            ) : <p className="text-sm text-muted">No data yet.</p>}
+          </Card>
+        )}
+
+        {page === 'detail' && (
           <Card icon="list" title="Plan Detail" sub="All electricians. Filter by date, type and electrician."
                 right={
                   <div className="flex items-baseline gap-1.5">
