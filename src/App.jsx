@@ -29,6 +29,8 @@ function buildUrl() {
 
 const CATS = [
   { key: 'N', label: 'New Install', color: '#f97316' },
+  { key: 'GPS', label: 'New GPS', color: '#38bdf8' },
+  { key: 'SEN', label: 'New Sensor', color: '#ec4899' },
   { key: 'S', label: 'Maintenance', color: '#8b86f0' },
   { key: 'R', label: 'Reinstall', color: '#22c58b' },
 ]
@@ -81,6 +83,8 @@ function parse(text) {
       electrician: r.electrician.trim(),
       user: (r.user || '').trim(),
       N: +r['new install'] || 0,
+      GPS: +r['new gps'] || 0,
+      SEN: +r['new sensor'] || 0,
       S: +r.maintenance || 0,
       R: +r.reinstall || 0,
       province: (r.province || '').trim(),
@@ -319,12 +323,13 @@ export default function App() {
   const summary = useMemo(() => {
     const f = range.from ? toDate(range.from) : null
     const t = range.to ? toDate(range.to) : null
-    const map = new Map(techs.map(n => [n, { name: n, plans: 0, N: 0, S: 0, R: 0 }]))
+    const map = new Map(techs.map(n => [n, { name: n, plans: 0, ...Object.fromEntries(CATS.map(c => [c.key, 0])) }]))
     rows.forEach(r => {
       if ((f && !(r.d && r.d >= f)) || (t && !(r.d && r.d <= t))) return
       const e = map.get(r.electrician)
       if (!e) return
-      e.plans += 1; e.N += r.N; e.S += r.S; e.R += r.R
+      e.plans += 1
+      CATS.forEach(c => { e[c.key] += r[c.key] })
     })
     return [...map.values()].sort((a, b) => {
       const x = a[sSort.key], y = b[sSort.key]
@@ -333,8 +338,12 @@ export default function App() {
     })
   }, [rows, techs, range, sSort])
   const summaryTotal = summary.reduce(
-    (a, e) => ({ plans: a.plans + e.plans, N: a.N + e.N, S: a.S + e.S, R: a.R + e.R }),
-    { plans: 0, N: 0, S: 0, R: 0 })
+    (a, e) => {
+      const o = { plans: a.plans + e.plans }
+      CATS.forEach(c => { o[c.key] = a[c.key] + e[c.key] })
+      return o
+    },
+    { plans: 0, ...Object.fromEntries(CATS.map(c => [c.key, 0])) })
   const sortSummary = key =>
     setSSort(s => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'name' ? 'asc' : 'desc' }))
 
@@ -436,8 +445,8 @@ export default function App() {
 
   // Export exactly what the table shows (filters + sort) as CSV; BOM keeps Khmer correct in Excel
   const exportCsv = () => {
-    const head = ['No', 'Date', 'Electrician', 'User', 'New Install', 'Maintenance', 'Reinstall', 'Province', 'Staff']
-    const lines = [head, ...detailAll.map((r, i) => [i + 1, r.date, r.electrician, r.user, r.N, r.S, r.R, r.province, r.staff])]
+    const head = ['No', 'Date', 'Electrician', 'User', ...CATS.map(c => c.label), 'Province', 'Staff']
+    const lines = [head, ...detailAll.map((r, i) => [i + 1, r.date, r.electrician, r.user, ...CATS.map(c => r[c.key]), r.province, r.staff])]
     const blob = new Blob(['\uFEFF' + lines.map(l => l.map(csvCell).join(',')).join('\r\n')],
       { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
@@ -477,6 +486,9 @@ export default function App() {
   if (auth === 'out') return <LoginPage onSuccess={() => setAuth('in')} />
 
   const go = fn => () => { fn(); setMenuOpen(false) } // run the action and close the drawer
+
+  // 5 category labels are long: tilt them so they never overlap
+  const tiltAxis = { angle: -30, textAnchor: 'end', height: 56, interval: 0 }
 
   const axisProps = isMobile
     ? { angle: -40, textAnchor: 'end', height: 58, interval: 0 }
@@ -703,10 +715,10 @@ export default function App() {
                 {groups.map(g => (
                   <div key={g.name} className={groups.length > 1 ? 'rounded-[14px] border border-line px-3 pb-1.5 pt-3.5 sm:px-3.5' : ''}>
                     {groups.length > 1 && <h3 className="mb-1 text-[0.92rem] font-semibold">{g.name}</h3>}
-                    <ResponsiveContainer width="100%" height={groups.length > 1 ? 210 : 280}>
+                    <ResponsiveContainer width="100%" height={groups.length > 1 ? 240 : 300}>
                       <BarChart data={g.totals} margin={{ top: 20, right: 8, left: -18, bottom: 0 }}>
                         <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="var(--line)" />
-                        <XAxis dataKey="label" tickLine={false} axisLine={false} interval={0} />
+                        <XAxis dataKey="label" tickLine={false} axisLine={false} {...tiltAxis} />
                         <YAxis allowDecimals={false} tickLine={false} axisLine={false} />
                         <Tooltip content={<DarkTip />} cursor={false} />
                         <Bar dataKey="value" radius={[8, 8, 0, 0]} cursor="pointer" maxBarSize={56}
@@ -742,7 +754,7 @@ export default function App() {
                 <ResponsiveContainer width="100%" height={isMobile ? 240 : 300}>
                   <BarChart data={viewData} margin={{ top: 22, right: 8, left: -18, bottom: 0 }}>
                     <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="var(--line)" />
-                    <XAxis dataKey="label" tickLine={false} axisLine={false} interval={0} />
+                    <XAxis dataKey="label" tickLine={false} axisLine={false} {...(isMobile ? tiltAxis : { interval: 0 })} />
                     <YAxis allowDecimals={false} tickLine={false} axisLine={false} />
                     <Tooltip content={<DarkTip />} cursor={false} />
                     <Bar dataKey="value" radius={[8, 8, 0, 0]} maxBarSize={72}>
@@ -759,10 +771,10 @@ export default function App() {
                     sub={`${detailRows.length} records`}>
                 <RecordCards rows={detailRows} empty="No plans match these filters." />
                 <div className="hidden overflow-x-auto rounded-xl border border-line md:block">
-                  <table className="w-full min-w-[720px] border-collapse text-sm">
+                  <table className="w-full min-w-[980px] border-collapse text-sm">
                     <thead>
                       <tr>
-                        {['No', 'Date', 'Electrician', 'User', 'New Install', 'Maintenance', 'Reinstall', 'Province', 'Staff'].map(h => (
+                        {['No', 'Date', 'Electrician', 'User', ...CATS.map(c => c.label), 'Province', 'Staff'].map(h => (
                           <th key={h} className={thCls}>{h}</th>
                         ))}
                       </tr>
@@ -772,12 +784,12 @@ export default function App() {
                         <tr key={r.id} className="hover:bg-soft">
                           <td className={tdCls}>{i + 1}</td><td className={tdCls}>{r.date}</td>
                           <td className={tdCls}>{r.electrician}</td><td className={tdCls}>{r.user}</td>
-                          <td className={tdCls}>{r.N}</td><td className={tdCls}>{r.S}</td><td className={tdCls}>{r.R}</td>
+                          {CATS.map(c => <td key={c.key} className={tdCls}>{r[c.key]}</td>)}
                           <td className={tdCls}><ProvinceBadge value={r.province} /></td>
                           <td className={tdCls}>{r.staff || '-'}</td>
                         </tr>
                       ))}
-                      {!detailRows.length && <tr><td className={tdCls} colSpan="9">No plans match these filters.</td></tr>}
+                      {!detailRows.length && <tr><td className={tdCls} colSpan={6 + CATS.length}>No plans match these filters.</td></tr>}
                     </tbody>
                   </table>
                 </div>
@@ -826,10 +838,10 @@ export default function App() {
 
                 {/* Tablet / desktop: table */}
                 <div className="hidden overflow-x-auto rounded-xl border border-line md:block">
-                  <table className="w-full min-w-[560px] border-collapse text-sm">
+                  <table className="w-full min-w-[720px] border-collapse text-sm">
                     <thead>
                       <tr>
-                        {[['name', 'Electrician'], ['plans', 'Plans'], ['N', 'New Install'], ['S', 'Maintenance'], ['R', 'Reinstall']].map(([key, label]) => (
+                        {[['name', 'Electrician'], ['plans', 'Plans'], ...CATS.map(c => [c.key, c.label])].map(([key, label]) => (
                           <th key={key} className={cx(thCls, key !== 'name' && 'text-right')}
                               aria-sort={sSort.key === key ? (sSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
                             <button className="whitespace-nowrap font-semibold hover:text-ink" onClick={() => sortSummary(key)}>
@@ -846,9 +858,7 @@ export default function App() {
                             <button className="font-medium hover:text-accent" onClick={() => chooseTech(e.name)}>{e.name}</button>
                           </td>
                           <td className={cx(tdCls, 'text-right font-semibold tabular-nums')}>{e.plans}</td>
-                          <td className={cx(tdCls, 'text-right tabular-nums')}>{e.N}</td>
-                          <td className={cx(tdCls, 'text-right tabular-nums')}>{e.S}</td>
-                          <td className={cx(tdCls, 'text-right tabular-nums')}>{e.R}</td>
+                          {CATS.map(c => <td key={c.key} className={cx(tdCls, 'text-right tabular-nums')}>{e[c.key]}</td>)}
                         </tr>
                       ))}
                     </tbody>
@@ -856,9 +866,7 @@ export default function App() {
                       <tr>
                         <td className={tfCls}>Total</td>
                         <td className={cx(tfCls, 'text-right tabular-nums')}>{summaryTotal.plans}</td>
-                        <td className={cx(tfCls, 'text-right tabular-nums')}>{summaryTotal.N}</td>
-                        <td className={cx(tfCls, 'text-right tabular-nums')}>{summaryTotal.S}</td>
-                        <td className={cx(tfCls, 'text-right tabular-nums')}>{summaryTotal.R}</td>
+                        {CATS.map(c => <td key={c.key} className={cx(tfCls, 'text-right tabular-nums')}>{summaryTotal[c.key]}</td>)}
                       </tr>
                     </tfoot>
                   </table>
@@ -921,12 +929,12 @@ export default function App() {
             <RecordCards rows={detailAll} empty="No records match these filters." />
 
             <div className="hidden overflow-x-auto rounded-xl border border-line md:block">
-              <table className="w-full min-w-[820px] border-collapse text-sm">
+              <table className="w-full min-w-[980px] border-collapse text-sm">
                 <thead>
                   <tr>
                     <th className={thCls}>No</th>
                     {[['date', 'Date'], ['electrician', 'Electrician'], ['user', 'User'],
-                      ['N', 'New Install'], ['S', 'Maintenance'], ['R', 'Reinstall'], ['province', 'Province'], ['staff', 'Staff']].map(([key, label]) => (
+                      ...CATS.map(c => [c.key, c.label]), ['province', 'Province'], ['staff', 'Staff']].map(([key, label]) => (
                       <th key={key} className={thCls}
                           aria-sort={dSort.key === key ? (dSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
                         <button className="whitespace-nowrap font-semibold hover:text-ink" onClick={() => sortBy(key)}>
@@ -941,20 +949,18 @@ export default function App() {
                     <tr key={r.id} className="hover:bg-soft">
                       <td className={tdCls}>{i + 1}</td><td className={tdCls}>{r.date}</td>
                       <td className={tdCls}>{r.electrician}</td><td className={tdCls}>{r.user}</td>
-                      <td className={tdCls}>{r.N}</td><td className={tdCls}>{r.S}</td><td className={tdCls}>{r.R}</td>
+                      {CATS.map(c => <td key={c.key} className={tdCls}>{r[c.key]}</td>)}
                       <td className={tdCls}><ProvinceBadge value={r.province} /></td>
                       <td className={tdCls}>{r.staff || '-'}</td>
                     </tr>
                   ))}
-                  {!detailAll.length && <tr><td className={tdCls} colSpan="9">No records match these filters.</td></tr>}
+                  {!detailAll.length && <tr><td className={tdCls} colSpan={6 + CATS.length}>No records match these filters.</td></tr>}
                 </tbody>
                 {detailAll.length > 0 && (
                   <tfoot>
                     <tr>
                       <td className={tfCls} colSpan="4">Total</td>
-                      <td className={tfCls}>{detailTotals[0].value}</td>
-                      <td className={tfCls}>{detailTotals[1].value}</td>
-                      <td className={tfCls}>{detailTotals[2].value}</td>
+                      {detailTotals.map(c => <td key={c.key} className={tfCls}>{c.value}</td>)}
                       <td className={tfCls}></td><td className={tfCls}></td>
                     </tr>
                   </tfoot>
