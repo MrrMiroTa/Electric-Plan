@@ -679,7 +679,7 @@ export default function App() {
 
               <div className="flex min-w-0 flex-col gap-4">
                 <Card icon="list" title="Plan overview" sub="Spread across all plan types">
-                  <p className="mb-3 font-semibold">Plans <span className="font-medium text-muted">({overviewSum})</span></p>
+                  <p className="mb-3 font-semibold">Units <span className="font-medium text-muted">({overviewSum})</span></p>
                   <div className="mb-[18px] flex h-2.5 gap-1.5">
                     {overview.map(c => (
                       <i key={c.key} className="min-w-1.5 rounded-full" style={{ flexGrow: c.value || 0.001, background: c.color }} />
