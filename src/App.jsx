@@ -28,7 +28,8 @@ function buildUrl() {
 }
 
 const CATS = [
-  { key: 'N', label: 'New Install', color: '#f97316' },
+  { key: 'N', label: 'New Install (Fuel)', color: '#f97316' },
+  { key: 'OGPS', label: 'Only GPS', color: '#eab308' },
   { key: 'GPS', label: 'New GPS', color: '#38bdf8' },
   { key: 'SEN', label: 'New Sensor', color: '#ec4899' },
   { key: 'S', label: 'Maintenance', color: '#8b86f0' },
@@ -37,6 +38,16 @@ const CATS = [
 
 const totalsOf = list =>
   CATS.map(c => ({ ...c, value: list.reduce((n, r) => n + r[c.key], 0) }))
+
+// Electricians ranked by New Install (Fuel), then Only GPS, New GPS, New Sensor, Maintenance, Reinstall
+// (the order of CATS), all from big to small. Equal on everything -> name A-Z.
+const byRank = (a, b) => {
+  for (let i = 0; i < CATS.length; i++) {
+    const d = b.totals[i].value - a.totals[i].value
+    if (d) return d
+  }
+  return a.name.localeCompare(b.name)
+}
 
 // Accepts 2026-11-04, 04-11-2026, 04/11/26
 function toDate(s = '') {
@@ -82,7 +93,8 @@ function parse(text) {
       d: toDate(r.date),
       electrician: r.electrician.trim(),
       user: (r.user || '').trim(),
-      N: +r['new install'] || 0,
+      N: +(r['new install (fuel)'] ?? r['new install']) || 0, // sheet header: "New Install (Fuel)"
+      OGPS: +r['only gps'] || 0,
       GPS: +r['new gps'] || 0,
       SEN: +r['new sensor'] || 0,
       S: +r.maintenance || 0,
@@ -209,6 +221,16 @@ export default function App() {
   const [rows, setRows] = useState([])
   const isMobile = useIsMobile()
   const [menuOpen, setMenuOpen] = useState(false) // phone drawer menu
+  const [toast, setToast] = useState(null)          // detail card for a clicked "Plans by type" bar: { tech, key }
+
+  // Toast: close with Escape
+  useEffect(() => {
+    if (!toast) return
+    const onKey = e => { if (e.key === 'Escape') setToast(null) }
+    window.addEventListener('keydown', onKey)
+    document.body.style.overflow = 'hidden'
+    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = '' }
+  }, [toast])
 
   // Drawer: close with Escape, lock page scroll while open, close when the screen becomes wide
   useEffect(() => {
@@ -352,7 +374,7 @@ export default function App() {
     () => (tech ? [tech] : techs).map(name => ({
       name,
       totals: totalsOf(filtered.filter(r => r.electrician === name)),
-    })),
+    })).sort(byRank),
     [filtered, tech, techs])
 
   // Plan chart: Quantity = number of "No" rows.
@@ -362,7 +384,7 @@ export default function App() {
       return techs.map(name => ({
         label: name, tech: name,
         value: filtered.filter(r => r.electrician === name).length,
-      }))
+      })).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label))
     }
     const byDate = new Map()
     filtered.forEach(r => {
@@ -459,11 +481,24 @@ export default function App() {
     URL.revokeObjectURL(url)
   }
 
-  const chooseTech = name => { setPage('dashboard'); setTech(name); setPicked(null); setMode(null) }
-  const pickType = (name, key) => { setPicked({ src: 'type', tech: name, key }); setMode(null) }
+  const chooseTech = name => { setPage('dashboard'); setTech(name); setPicked(null); setMode(null); setToast(null) }
+  const pickType = (name, key) => { setPicked({ src: 'type', tech: name, key }); setMode(null); setToast({ tech: name, key }) }
   const pickPlan = d => { setPicked({ src: 'plan', tech: d.tech, date: d.date }); setMode(null) }
 
   const cat = picked?.key && CATS.find(c => c.key === picked.key)
+
+  // Toast detail: records of this electrician that have this plan type, newest first
+  const toastCat = toast && CATS.find(c => c.key === toast.key)
+  const toastRows = toast
+    ? filtered.filter(r => r.electrician === toast.tech && r[toast.key] > 0)
+        .sort((a, b) => (b.d || 0) - (a.d || 0) || a.id - b.id)
+    : []
+  const toastQty = toast ? toastRows.reduce((n, r) => n + r[toast.key], 0) : 0
+  const toastAll = toast
+    ? filtered.filter(r => r.electrician === toast.tech)
+        .reduce((n, r) => n + CATS.reduce((m, c) => m + r[c.key], 0), 0)
+    : 0
+  const toastShare = toastAll ? Math.round((toastQty / toastAll) * 1000) / 10 : 0
 
   // Detail = same table as before
   const detailRows = picked
@@ -488,7 +523,8 @@ export default function App() {
   const go = fn => () => { fn(); setMenuOpen(false) } // run the action and close the drawer
 
   // 5 category labels are long: tilt them so they never overlap
-  const tiltAxis = { angle: -30, textAnchor: 'end', height: 56, interval: 0 }
+  // padding.left keeps the first tilted label (e.g. "New Install (Fuel)") from being cut off
+  const tiltAxis = { angle: -30, textAnchor: 'end', height: 56, interval: 0, padding: { left: 24 } }
 
   const axisProps = isMobile
     ? { angle: -40, textAnchor: 'end', height: 58, interval: 0 }
@@ -661,11 +697,11 @@ export default function App() {
                   </ul>
                 </Card>
 
-                <Card icon="users" title="Top 3 New Install" sub="Electricians with the most new installs">
+                <Card icon="users" title="Top 3 New Install (Fuel)" sub="Electricians with the most new installs (Fuel)">
                   {top3.length ? (
                     <ol className="grid gap-1.5">
                       {top3.map((e, i) => {
-                        const tip = `${e.name}: ${e.value} new install${e.value === 1 ? '' : 's'}`
+                        const tip = `${e.name}: ${e.value} new install${e.value === 1 ? '' : 's'} (Fuel)`
                         return (
                           <li key={e.name}>
                             <button onClick={() => chooseTech(e.name)} aria-label={`${tip}. Open dashboard`}
@@ -743,14 +779,14 @@ export default function App() {
                 <span className="px-3 font-semibold text-ink">
                   {picked.tech}{cat ? `: ${cat.label}` : ''}{picked.date ? `: ${picked.date}` : ''}
                 </span>
-                <button className={segCls(mode === 'view')} onClick={() => setMode('view')}>View</button>
+                {/* <button className={segCls(mode === 'view')} onClick={() => setMode('view')}>View</button> */}
                 <button className={segCls(mode === 'detail')} onClick={() => setMode('detail')}>Detail</button>
               </div>
             )}
 
             {mode === 'view' && (
               <Card icon="chart" title={`Plan: ${picked.tech}`}
-                    sub={picked.date ? `Date ${picked.date}` : 'New Install, Maintenance and Reinstall'}>
+                    sub={picked.date ? `Date ${picked.date}` : CATS.map(c => c.label).join(', ')}>
                 <ResponsiveContainer width="100%" height={isMobile ? 240 : 300}>
                   <BarChart data={viewData} margin={{ top: 22, right: 8, left: -18, bottom: 0 }}>
                     <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="var(--line)" />
@@ -771,7 +807,7 @@ export default function App() {
                     sub={`${detailRows.length} records`}>
                 <RecordCards rows={detailRows} empty="No plans match these filters." />
                 <div className="hidden overflow-x-auto rounded-xl border border-line md:block">
-                  <table className="w-full min-w-[980px] border-collapse text-sm">
+                  <table className="w-full min-w-[1100px] border-collapse text-sm">
                     <thead>
                       <tr>
                         {['No', 'Date', 'Electrician', 'User', ...CATS.map(c => c.label), 'Province', 'Staff'].map(h => (
@@ -800,7 +836,7 @@ export default function App() {
 
         {page === 'summary' && (
           <Card icon="users" title="Electrician summary"
-                sub="Total plans, new install, maintenance and reinstall for each electrician">
+                sub="Total plans and every plan type for each electrician">
             {summary.length ? (
               <>
                 {/* Phone: one card per electrician */}
@@ -838,7 +874,7 @@ export default function App() {
 
                 {/* Tablet / desktop: table */}
                 <div className="hidden overflow-x-auto rounded-xl border border-line md:block">
-                  <table className="w-full min-w-[720px] border-collapse text-sm">
+                  <table className="w-full min-w-[800px] border-collapse text-sm">
                     <thead>
                       <tr>
                         {[['name', 'Electrician'], ['plans', 'Plans'], ...CATS.map(c => [c.key, c.label])].map(([key, label]) => (
@@ -929,7 +965,7 @@ export default function App() {
             <RecordCards rows={detailAll} empty="No records match these filters." />
 
             <div className="hidden overflow-x-auto rounded-xl border border-line md:block">
-              <table className="w-full min-w-[980px] border-collapse text-sm">
+              <table className="w-full min-w-[1100px] border-collapse text-sm">
                 <thead>
                   <tr>
                     <th className={thCls}>No</th>
@@ -978,6 +1014,94 @@ export default function App() {
           </span>
         </footer>
       </main>
+
+      {/* Detail dialog (centered) for a clicked "Plans by type" bar */}
+      {toast && toastCat && (
+        <div className="fixed inset-0 z-50 grid place-items-center p-4">
+          <div className="absolute inset-0 bg-black/55" onClick={() => setToast(null)} aria-hidden="true" />
+          <div role="dialog" aria-modal="true" aria-label={`${toast.tech}: ${toastCat.label} detail`}
+               className="toast-in relative flex max-h-[85svh] w-full max-w-[800px] flex-col overflow-hidden rounded-2xl border border-line bg-panel shadow-2xl">
+            <div className="flex flex-none items-start gap-3 border-b border-line px-5 py-4">
+              <i className="mt-1.5 h-3.5 w-3.5 flex-none rounded" style={{ background: toastCat.color }} />
+              <div className="min-w-0 flex-1">
+                <h3 className="truncate text-lg font-semibold">{toast.tech}</h3>
+                <p className="text-sm text-muted">{toastCat.label}</p>
+              </div>
+              <button onClick={() => setToast(null)} aria-label="Close" autoFocus
+                      className="grid h-9 w-9 flex-none place-items-center rounded-xl border border-line text-muted transition hover:bg-soft hover:text-ink">
+                <Icon d={ICONS.close} />
+              </button>
+            </div>
+
+            <div className="grid flex-none grid-cols-3 gap-3 px-5 py-4 text-center">
+              {[['Total', toastQty], ['Plans', toastRows.length], ['Share', `${toastShare}%`]].map(([label, value]) => (
+                <div key={label} className="rounded-xl bg-soft px-2 py-3">
+                  <b className="block text-2xl leading-tight tracking-tight">{value}</b>
+                  <span className="text-xs text-muted">{label}</span>
+                </div>
+              ))}
+            </div>
+
+            {toastRows.length ? (
+              <div className="min-h-0 flex-1 overflow-auto border-t border-line">
+                {/* Phone: compact list */}
+                <ul className="sm:hidden">
+                  {toastRows.map(r => (
+                    <li key={r.id} className="border-b border-line px-4 py-3 last:border-b-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <b className="min-w-0 truncate text-sm">{r.user}</b>
+                        <b className="flex-none text-sm">{r[toast.key]}</b>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+                        <span>{r.date}</span>
+                        {r.staff && <span>· {r.staff}</span>}
+                        {r.province && <><span>· Province</span><ProvinceBadge value={r.province} /></>}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+
+                {/* Tablet / desktop: clean table with a sticky header */}
+                <table className="hidden w-full border-collapse text-sm sm:table">
+                  <thead>
+                    <tr>
+                      {['No', 'Date', 'User', 'Staff', toastCat.label, 'Province'].map((h, i) => (
+                        <th key={h} className={cx('sticky top-0 whitespace-nowrap border-b border-line bg-soft px-4 py-2.5 text-xs font-semibold text-muted',
+                          i === 4 ? 'text-right' : 'text-left')}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {toastRows.map((r, i) => (
+                      <tr key={r.id} className="hover:bg-soft">
+                        <td className="border-b border-line px-4 py-2.5 text-muted">{i + 1}</td>
+                        <td className="whitespace-nowrap border-b border-line px-4 py-2.5">{r.date}</td>
+                        <td className="border-b border-line px-4 py-2.5 font-medium">{r.user}</td>
+                        <td className="border-b border-line px-4 py-2.5">{r.staff || '-'}</td>
+                        <td className="border-b border-line px-4 py-2.5 text-right font-semibold tabular-nums">{r[toast.key]}</td>
+                        <td className="border-b border-line px-4 py-2.5">{r.province ? <ProvinceBadge value={r.province} /> : '-'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td colSpan="4" className="sticky bottom-0 bg-soft px-4 py-2.5 font-bold">Total</td>
+                      <td className="sticky bottom-0 bg-soft px-4 py-2.5 text-right font-bold tabular-nums">{toastQty}</td>
+                      <td className="sticky bottom-0 bg-soft px-4 py-2.5"></td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            ) : (
+              <p className="border-t border-line px-5 py-8 text-center text-sm text-muted">No records in this date range.</p>
+            )}
+
+            <p className="flex-none border-t border-line px-5 py-2.5 text-xs text-muted">
+              Total = sum of this plan type. Share = of this electrician's units in the selected date range.
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
