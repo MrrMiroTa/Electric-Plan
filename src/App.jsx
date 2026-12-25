@@ -531,7 +531,7 @@ export default function App() {
     : { interval: 0 }
 
   return (
-    <div className="mx-auto min-h-svh max-w-[1320px] bg-soft lg:my-4 lg:grid lg:min-h-[calc(100svh-2rem)] lg:grid-cols-[232px_1fr] lg:overflow-hidden lg:rounded-3xl lg:shadow-card">
+    <div className="mx-auto min-h-svh max-w-[1500px] bg-soft lg:my-4 lg:grid lg:min-h-[calc(100svh-2rem)] lg:grid-cols-[232px_1fr] lg:overflow-hidden lg:rounded-3xl lg:shadow-card">
       {/* Phone: top bar with a hamburger button */}
       <div className="sticky top-0 z-20 flex items-center gap-3 border-b border-line bg-panel px-3 py-2.5 lg:hidden">
         <button onClick={() => setMenuOpen(true)} aria-label="Open menu" aria-expanded={menuOpen} aria-controls="sidebar"
